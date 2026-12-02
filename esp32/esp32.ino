@@ -19,7 +19,7 @@
 Arduino_DataBus *bus = new Arduino_ESP32QSPI(TFT_CS, TFT_SCK, TFT_D0, TFT_D1, TFT_D2, TFT_D3);
 Arduino_GFX *gfx = new Arduino_ST77916(
   bus, TFT_RST, 0 /* rotation */, true /* IPS */, 360 /* width */, 360 /* height */,
-  0, 0, 0, 0, st77916_153_init_operations, sizeof(st77916_153_init_operations)
+  0, 0, 0, 0, st77916_150_init_operations, sizeof(st77916_153_init_operations)
 );
 
 // --- BLE UUID-K ---
