@@ -15,8 +15,12 @@
 #define TFT_RST  17
 #define TFT_BL   21
 
+// Javított ST77916 inicializálás az 1.53"-es 360x360 kerek kijelzőhöz
 Arduino_DataBus *bus = new Arduino_ESP32QSPI(TFT_CS, TFT_SCK, TFT_D0, TFT_D1, TFT_D2, TFT_D3);
-Arduino_GFX *gfx = new Arduino_ST77916(bus, TFT_RST, 0, true);
+Arduino_GFX *gfx = new Arduino_ST77916(
+  bus, TFT_RST, 0 /* rotation */, true /* IPS */, 360 /* width */, 360 /* height */,
+  0, 0, 0, 0, st77916_153_init_operations, sizeof(st77916_153_init_operations)
+);
 
 // --- BLE UUID-K ---
 #define SERVICE_UUID        "4fafc201-1fb5-459e-8fcc-c5c9c331914b"
@@ -129,7 +133,8 @@ void setup() {
   pinMode(TFT_BL, OUTPUT);
   digitalWrite(TFT_BL, HIGH);
 
-  gfx->begin();
+  // Stabil 20 MHz QSPI órajel Dupont kábelezéshez
+  gfx->begin(20000000);
   gfx->fillScreen(BG_COLOR);
 
   BLEDevice::init("GPXMotoNAV-ESP32");
