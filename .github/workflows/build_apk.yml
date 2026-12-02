@@ -26,7 +26,7 @@ jobs:
 
       - name: Create Android project skeleton & inject permissions
         run: |
-          flutter create --platforms=android .
+          flutter create --project-name gpxmotonav --platforms=android .
           cat << 'EOF' > android/app/src/main/AndroidManifest.xml
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.INTERNET"/>
