@@ -1,0 +1,34 @@
+name: Build ESP32 Firmware
+on:
+  push:
+    paths:
+      - 'esp32/**'
+      - '.github/workflows/build_esp32.yml'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Arduino CLI
+        uses: arduino/setup-arduino-cli@v2
+      - name: Install ESP32 & Libraries
+        run: |
+          arduino-cli core update-index --additional-urls https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
+          arduino-cli core install esp32:esp32 --additional-urls https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
+          arduino-cli lib install "GFX Library for Arduino" "ArduinoJson"
+      - name: Compile & Merge Firmware
+        run: |
+          arduino-cli compile --fqbn esp32:esp32:esp32 --output-dir build esp32/firmware.ino
+          python3 -m pip install esptool
+          python3 -m esptool --chip esp32 merge_bin -o build/GPXMotoNAV_merged.bin --flash_mode dio --flash_size 4MB \
+            0x1000 build/firmware.ino.bootloader.bin \
+            0x8000 build/firmware.ino.partitions.bin \
+            0x10000 build/firmware.ino.bin
+      - name: Upload Merged Firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: esp32-merged-firmware
+          path: build/GPXMotoNAV_merged.bin
+          
