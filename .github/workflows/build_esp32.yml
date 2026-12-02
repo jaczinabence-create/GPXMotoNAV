@@ -20,9 +20,9 @@ jobs:
           arduino-cli lib install "GFX Library for Arduino" "ArduinoJson"
       - name: Compile & Merge Firmware
         run: |
-          arduino-cli compile --fqbn esp32:esp32:esp32 --output-dir build esp32/esp32.ino
-          ESPTOOL_PY=$(find ~/.arduino15 -name "esptool.py" | head -n 1)
-          python3 "$ESPTOOL_PY" --chip esp32 merge_bin -o build/GPXMotoNAV_merged.bin --flash_mode dio --flash_size 4MB \
+          arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=huge_app --output-dir build esp32/esp32.ino
+          ESPTOOL_BIN=$(find ~/.arduino15/packages/esp32/tools/esptool_py -type f -executable | head -n 1)
+          "$ESPTOOL_BIN" --chip esp32 merge_bin -o build/GPXMotoNAV_merged.bin --flash_mode dio --flash_size 4MB \
             0x1000 build/esp32.ino.bootloader.bin \
             0x8000 build/esp32.ino.partitions.bin \
             0x10000 build/esp32.ino.bin
