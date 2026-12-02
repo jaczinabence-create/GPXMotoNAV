@@ -24,9 +24,16 @@ jobs:
           flutter-version: '3.24.0'
           channel: 'stable'
 
-      - name: Create Android project skeleton & inject permissions
+      - name: Create Android project skeleton & configure SDK
         run: |
           flutter create --project-name gpxmotonav --platforms=android .
+          
+          # Android SDK verziók javítása (compileSdk 34, minSdk 21)
+          sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 34/g' android/app/build.gradle
+          sed -i 's/compileSdkVersion flutter.compileSdkVersion/compileSdkVersion 34/g' android/app/build.gradle
+          sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 21/g' android/app/build.gradle
+          sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 21/g' android/app/build.gradle
+
           cat << 'EOF' > android/app/src/main/AndroidManifest.xml
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.INTERNET"/>
@@ -38,7 +45,7 @@ jobs:
               <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
 
               <application
-                  android:label="MotoNav"
+                  android:label="GPXMotoNAV"
                   android:name="${applicationName}"
                   android:icon="@mipmap/ic_launcher">
                   <activity
@@ -73,6 +80,6 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MotoNav-Android-APK
+          name: GPXMotoNAV-Android-APK
           path: build/app/outputs/flutter-apk/app-release.apk
           
