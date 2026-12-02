@@ -50,6 +50,11 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
   double totalRemainingKm = 0.0;
   int totalEtaMin = 0;
 
+  // Környező utcák gyorsítótára
+  List<List<LatLng>> cachedNearbyWays = [];
+  LatLng? lastWaysFetchPos;
+  bool isFetchingWays = false;
+
   bool isSimulating = false;
   bool isConnecting = false;
   int simIndex = 0;
@@ -118,6 +123,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
         currentPos = LatLng(pos.latitude, pos.longitude);
       });
       mapController.move(currentPos, 15.0);
+      _fetchNearbyRoadsIfNeeded(currentPos);
     } catch (_) {}
 
     positionStream = Geolocator.getPositionStream(
@@ -132,9 +138,56 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
           if (pos.heading > 0) currentHeading = pos.heading;
           currentSpeedKmh = max(0.0, pos.speed * 3.6);
         });
+        _fetchNearbyRoadsIfNeeded(currentPos);
         _updateNavigationAndSend();
       }
     });
+  }
+
+  // Környező utcák lekérése (350m sugarú körben) a dupla kontúrvonalakhoz
+  Future<void> _fetchNearbyRoadsIfNeeded(LatLng center) async {
+    if (isFetchingWays) return;
+    if (lastWaysFetchPos != null) {
+      const Distance d = Distance();
+      if (d.as(LengthUnit.Meter, lastWaysFetchPos!, center) < 120.0) {
+        return;
+      }
+    }
+
+    isFetchingWays = true;
+    lastWaysFetchPos = center;
+
+    try {
+      final query =
+          '[out:json][timeout:5];way(around:350,${center.latitude},${center.longitude})["highway"~"motorway|trunk|primary|secondary|tertiary|residential|unclassified|roundabout"];out geom;';
+      final url = Uri.parse(
+          "https://overpass-api.de/api/interpreter?data=${Uri.encodeComponent(query)}");
+      final res = await http.get(url).timeout(const Duration(seconds: 5));
+
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        final elements = data['elements'] as List? ?? [];
+        List<List<LatLng>> ways = [];
+
+        for (var el in elements) {
+          if (el['geometry'] != null) {
+            List<LatLng> pts = [];
+            for (var g in el['geometry']) {
+              pts.add(LatLng((g['lat'] as num).toDouble(),
+                  (g['lon'] as num).toDouble()));
+            }
+            if (pts.length >= 2) {
+              ways.add(pts);
+            }
+          }
+        }
+        cachedNearbyWays = ways;
+      }
+    } catch (_) {
+      // Hálózati hiba esetén a legutóbbi gyorsítótár megmarad
+    } finally {
+      isFetchingWays = false;
+    }
   }
 
   Future<void> _connectToEsp32() async {
@@ -168,7 +221,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
             await r.device.connect(autoConnect: false);
             connectedDevice = r.device;
             try {
-              await r.device.requestMtu(256);
+              await r.device.requestMtu(512);
             } catch (_) {}
 
             List<BluetoothService> services =
@@ -251,6 +304,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     });
 
     mapController.move(currentPos, 15.0);
+    await _fetchNearbyRoadsIfNeeded(currentPos);
     _updateNavigationAndSend();
   }
 
@@ -321,12 +375,21 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
       }
     }
 
+    // Teljes szélességű középső térkép vetítése (220m sugár -> 130px)
     List<LatLng> upcoming = routePoints.sublist(closestIdx);
     List<List<int>> pts = _projectRouteToDisplay(
       userPos: currentPos,
       headingDeg: currentHeading,
       route: upcoming,
-      viewRadiusMeters: 180.0,
+      viewRadiusMeters: 220.0,
+    );
+
+    // Környező utcák szakaszainak vetítése a dupla kontúrvonalakhoz
+    List<List<int>> bgSegs = _projectBackgroundRoads(
+      userPos: currentPos,
+      headingDeg: currentHeading,
+      ways: cachedNearbyWays,
+      viewRadiusMeters: 220.0,
     );
 
     double remMeters = 0;
@@ -342,6 +405,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
       "eta": max(1, (remMeters / 800.0).round()),
       "speed": isSimulating ? 54 : currentSpeedKmh.round(),
       "pts": pts,
+      "bg": bgSegs,
     });
 
     if (navCharacteristic != null) {
@@ -356,7 +420,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     required LatLng userPos,
     required double headingDeg,
     required List<LatLng> route,
-    double viewRadiusMeters = 180.0,
+    double viewRadiusMeters = 220.0,
   }) {
     List<List<int>> screenPoints = [];
     const double metersPerLat = 111320.0;
@@ -365,7 +429,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     final double rad = -headingDeg * pi / 180.0;
     final double cosA = cos(rad);
     final double sinA = sin(rad);
-    final double scale = 55.0 / viewRadiusMeters;
+    final double scale = 135.0 / viewRadiusMeters;
 
     for (var pt in route) {
       double dx = (pt.longitude - userPos.longitude) * metersPerLon;
@@ -374,17 +438,62 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
       double rotX = dx * cosA - dy * sinA;
       double rotY = dx * sinA + dy * cosA;
 
-      int px = (rotX * scale).round().clamp(-75, 75);
-      int py = (-rotY * scale).round().clamp(-75, 15);
+      int px = (rotX * scale).round().clamp(-165, 165);
+      int py = (-rotY * scale).round().clamp(-138, 48);
 
       if (screenPoints.isEmpty ||
-          (screenPoints.last[0] - px).abs() > 2 ||
-          (screenPoints.last[1] - py).abs() > 2) {
+          (screenPoints.last[0] - px).abs() > 3 ||
+          (screenPoints.last[1] - py).abs() > 3) {
         screenPoints.add([px, py]);
       }
-      if (screenPoints.length >= 12) break;
+      if (screenPoints.length >= 16) break;
     }
     return screenPoints;
+  }
+
+  List<List<int>> _projectBackgroundRoads({
+    required LatLng userPos,
+    required double headingDeg,
+    required List<List<LatLng>> ways,
+    double viewRadiusMeters = 220.0,
+  }) {
+    List<List<int>> segments = [];
+    const double metersPerLat = 111320.0;
+    final double metersPerLon = 111320.0 * cos(userPos.latitude * pi / 180.0);
+
+    final double rad = -headingDeg * pi / 180.0;
+    final double cosA = cos(rad);
+    final double sinA = sin(rad);
+    final double scale = 135.0 / viewRadiusMeters;
+
+    for (var way in ways) {
+      for (int i = 0; i < way.length - 1; i++) {
+        double dx1 = (way[i].longitude - userPos.longitude) * metersPerLon;
+        double dy1 = (way[i].latitude - userPos.latitude) * metersPerLat;
+        int x1 = ((dx1 * cosA - dy1 * sinA) * scale).round();
+        int y1 = (-(dx1 * sinA + dy1 * cosA) * scale).round();
+
+        double dx2 = (way[i + 1].longitude - userPos.longitude) * metersPerLon;
+        double dy2 = (way[i + 1].latitude - userPos.latitude) * metersPerLat;
+        int x2 = ((dx2 * cosA - dy2 * sinA) * scale).round();
+        int y2 = (-(dx2 * sinA + dy2 * cosA) * scale).round();
+
+        // Csak a látható középső térképsávon belüli szakaszokat küldjük át
+        if ((x1.abs() < 175 || x2.abs() < 175) &&
+            (y1 > -140 && y1 < 52 || y2 > -140 && y2 < 52)) {
+          if ((x2 - x1).abs() + (y2 - y1).abs() > 8) {
+            segments.add([
+              x1.clamp(-170, 170),
+              y1.clamp(-140, 50),
+              x2.clamp(-170, 170),
+              y2.clamp(-140, 50),
+            ]);
+          }
+        }
+        if (segments.length >= 14) return segments;
+      }
+    }
+    return segments;
   }
 
   void _toggleSimulation() {
@@ -441,6 +550,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
         simIndex++;
       });
 
+      _fetchNearbyRoadsIfNeeded(currentPos);
       mapController.move(currentPos, 16.0);
       _updateNavigationAndSend();
     });
@@ -523,110 +633,4 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
                     ? Colors.greenAccent
                     : Colors.orangeAccent,
                 fontSize: 13,
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(10.0),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: searchController,
-                    style: const TextStyle(color: Colors.white),
-                    decoration: InputDecoration(
-                      hintText: t('search_hint'),
-                      hintStyle: const TextStyle(color: Colors.white54),
-                      filled: true,
-                      fillColor: const Color(0xFF222222),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: BorderSide.none,
-                      ),
-                    ),
-                    onSubmitted: _searchAndRoute,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                ElevatedButton(
-                  onPressed: () => _searchAndRoute(searchController.text),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.green,
-                    padding: const EdgeInsets.symmetric(
-                        vertical: 16, horizontal: 16),
-                  ),
-                  child: const Icon(Icons.navigation, color: Colors.white),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: FlutterMap(
-              mapController: mapController,
-              options: MapOptions(
-                initialCenter: currentPos,
-                initialZoom: 14.0,
-              ),
-              children: [
-                TileLayer(
-                  urlTemplate:
-                      "https://api.mapbox.com/styles/v1/mapbox/dark-v11/tiles/256/{z}/{x}/{y}@2x?access_token=$mapboxToken",
-                  userAgentPackageName: 'com.motonav.app',
-                ),
-                if (routePoints.isNotEmpty)
-                  PolylineLayer(
-                    polylines: [
-                      Polyline(
-                        points: routePoints,
-                        strokeWidth: 5.0,
-                        color: Colors.greenAccent,
-                      ),
-                    ],
-                  ),
-                MarkerLayer(
-                  markers: [
-                    Marker(
-                      point: currentPos,
-                      width: 30,
-                      height: 30,
-                      child: const Icon(Icons.navigation,
-                          color: Colors.orange, size: 28),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          Container(
-            padding: const EdgeInsets.all(12),
-            color: Colors.black,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                ElevatedButton.icon(
-                  onPressed: _connectToEsp32,
-                  icon: const Icon(Icons.bluetooth_searching),
-                  label: Text(t('connect_btn')),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.orange,
-                    foregroundColor: Colors.black,
-                  ),
-                ),
-                ElevatedButton.icon(
-                  onPressed: _toggleSimulation,
-                  icon: Icon(isSimulating ? Icons.stop : Icons.play_arrow),
-                  label: Text(isSimulating ? t('sim_stop') : t('sim_start')),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor:
-                        isSimulating ? Colors.red : Colors.blueGrey,
-                    foregroundColor: Colors.white,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
+ 
