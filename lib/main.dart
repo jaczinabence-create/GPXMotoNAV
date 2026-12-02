@@ -461,7 +461,31 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
       backgroundColor: const Color(0xFF121212),
       appBar: AppBar(
         backgroundColor: Colors.black,
-        title: const Text("GPXMotoNav", style: TextStyle(color: Colors.red)),
+        title: RichText(
+          text: const TextSpan(
+            children: [
+              TextSpan(
+                text: "GPX ",
+                style: TextStyle(
+                  color: Color(0xFFD9D9D9),
+                  fontSize: 22,
+                  fontWeight: FontWeight.w900,
+                  fontStyle: FontStyle.italic,
+                  letterSpacing: 1.2,
+                ),
+              ),
+              TextSpan(
+                text: "motoNAV",
+                style: TextStyle(
+                  color: Color(0xFFD4AF37),
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.8,
+                ),
+              ),
+            ],
+          ),
+        ),
         actions: [
           TextButton.icon(
             onPressed: _toggleLanguage,
