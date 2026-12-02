@@ -39,9 +39,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
   StreamSubscription<List<ScanResult>>? scanSubscription;
   Timer? simTimer;
 
-  // Nyelvi beállítás: 'hu' vagy 'en'
   String lang = 'hu';
-
   late String bleStatus;
   LatLng currentPos = const LatLng(47.4979, 19.0402);
   double currentHeading = 0.0;
@@ -56,7 +54,6 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
   bool isConnecting = false;
   int simIndex = 0;
 
-  // Szótár a kétnyelvű felülethez
   static const Map<String, Map<String, String>> _strings = {
     'hu': {
       'disconnected': 'Kijelző nincs csatlakoztatva',
@@ -69,10 +66,6 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
       'connect_btn': 'ESP32 Csatlakozás',
       'sim_start': 'Szimuláció',
       'sim_stop': 'Stop',
-      'straight': 'Egyenesen',
-      'left': 'Balra',
-      'right': 'Jobbra',
-      'arrive': 'Megérkeztél',
     },
     'en': {
       'disconnected': 'Display disconnected',
@@ -85,10 +78,6 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
       'connect_btn': 'Connect ESP32',
       'sim_start': 'Simulate',
       'sim_stop': 'Stop',
-      'straight': 'Straight',
-      'left': 'Turn Left',
-      'right': 'Turn Right',
-      'arrive': 'Arrive',
     },
   };
 
@@ -148,7 +137,6 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     });
   }
 
-  // 1. Rugalmas BLE Csatlakozás (MotoNav-ESP32, GPXMotoNAV-ESP32 vagy Service UUID alapján)
   Future<void> _connectToEsp32() async {
     if (isConnecting) return;
     isConnecting = true;
@@ -179,6 +167,9 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
           try {
             await r.device.connect(autoConnect: false);
             connectedDevice = r.device;
+            try {
+              await r.device.requestMtu(256);
+            } catch (_) {}
 
             List<BluetoothService> services =
                 await r.device.discoverServices();
@@ -215,7 +206,6 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     });
   }
 
-  // 2. Cím keresése és útvonaltervezés Mapbox API-val
   Future<void> _searchAndRoute(String query) async {
     if (query.trim().isEmpty) return;
     FocusScope.of(context).unfocus();
@@ -240,7 +230,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     final destLatLng = LatLng(destCoords[1], destCoords[0]);
 
     final dirUrl = Uri.parse(
-        "https://api.mapbox.com/directions/v5/mapbox/driving/${currentPos.longitude},${currentPos.latitude};${destLatLng.longitude},${destLatLng.latitude}?geometries=geojson&steps=true&language=$lang&access_token=$mapboxToken");
+        "https://api.mapbox.com/directions/v5/mapbox/driving/${currentPos.longitude},${currentPos.latitude};${destLatLng.longitude},${destLatLng.latitude}?geometries=geojson&overview=full&steps=true&language=$lang&access_token=$mapboxToken");
     final dirRes = await http.get(dirUrl);
     if (dirRes.statusCode != 200) return;
 
@@ -264,7 +254,6 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     _updateNavigationAndSend();
   }
 
-  // 3. Kanyar és vektoros mini-térkép számítása + küldés ESP32-re
   Future<void> _updateNavigationAndSend() async {
     if (routePoints.isEmpty) return;
 
@@ -280,36 +269,55 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
       }
     }
 
-    String txt = t('straight');
     int turnType = 0;
-    int stepDistM = 100;
-    double turnAngleDeg = 0.0;
+    int stepDistM = 0;
 
     if (routeSteps.isNotEmpty) {
-      var step = routeSteps.firstWhere(
-        (s) => (s['distance'] as num) > 15,
-        orElse: () => routeSteps.last,
-      );
-      String modifier = step['maneuver']['modifier'] ?? "";
-      String type = step['maneuver']['type'] ?? "";
-      stepDistM = (step['distance'] as num).round();
+      Map<String, dynamic>? nextStep;
+      double distToNextManeuver = 0;
+
+      for (int i = 0; i < routeSteps.length; i++) {
+        var step = routeSteps[i];
+        var loc = step['maneuver']['location'];
+        LatLng maneuverPos = LatLng(loc[1], loc[0]);
+
+        int maneuverRouteIdx = 0;
+        double bestStepMatch = double.infinity;
+        for (int j = 0; j < routePoints.length; j++) {
+          double dj = distCalc.as(LengthUnit.Meter, maneuverPos, routePoints[j]);
+          if (dj < bestStepMatch) {
+            bestStepMatch = dj;
+            maneuverRouteIdx = j;
+          }
+        }
+
+        if (maneuverRouteIdx > closestIdx + 1) {
+          nextStep = step;
+          for (int k = closestIdx;
+              k < maneuverRouteIdx && k < routePoints.length - 1;
+              k++) {
+            distToNextManeuver += distCalc.as(
+                LengthUnit.Meter, routePoints[k], routePoints[k + 1]);
+          }
+          break;
+        }
+      }
+
+      nextStep ??= routeSteps.last;
+      String modifier = nextStep!['maneuver']['modifier'] ?? "";
+      String type = nextStep['maneuver']['type'] ?? "";
+      stepDistM = distToNextManeuver > 0
+          ? distToNextManeuver.round()
+          : (nextStep['distance'] as num).round();
 
       if (type == "arrive") {
-        txt = t('arrive');
         turnType = 3;
-        turnAngleDeg = 0.0;
       } else if (modifier.contains("left")) {
-        txt = t('left');
         turnType = 1;
-        turnAngleDeg = modifier.contains("sharp") ? -120.0 : -75.0;
       } else if (modifier.contains("right")) {
-        txt = t('right');
         turnType = 2;
-        turnAngleDeg = modifier.contains("sharp") ? 120.0 : 75.0;
       } else {
-        txt = t('straight');
         turnType = 0;
-        turnAngleDeg = 0.0;
       }
     }
 
@@ -327,17 +335,13 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
           distCalc.as(LengthUnit.Meter, routePoints[i], routePoints[i + 1]);
     }
 
-    // Kettős formátum: a jelenlegi és a bővített ESP32 firmware-rel is kompatibilis
     final payload = jsonEncode({
-      "txt": txt,
       "d": stepDistM,
       "t": turnType,
       "rem": double.parse((remMeters / 1000.0).toStringAsFixed(1)),
       "eta": max(1, (remMeters / 800.0).round()),
-      "pts": pts,
-      "angle": turnAngleDeg,
-      "dist": stepDistM,
       "speed": isSimulating ? 54 : currentSpeedKmh.round(),
+      "pts": pts,
     });
 
     if (navCharacteristic != null) {
@@ -459,7 +463,6 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
         backgroundColor: Colors.black,
         title: const Text("GPXMotoNav", style: TextStyle(color: Colors.red)),
         actions: [
-          // Nyelvváltó gomb (HU / EN)
           TextButton.icon(
             onPressed: _toggleLanguage,
             icon: const Icon(Icons.language, color: Colors.white70, size: 18),
