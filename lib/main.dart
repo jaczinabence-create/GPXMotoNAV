@@ -144,7 +144,6 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     });
   }
 
-  // Környező utcák lekérése (350m sugarú körben) a dupla kontúrvonalakhoz
   Future<void> _fetchNearbyRoadsIfNeeded(LatLng center) async {
     if (isFetchingWays) return;
     if (lastWaysFetchPos != null) {
@@ -184,7 +183,6 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
         cachedNearbyWays = ways;
       }
     } catch (_) {
-      // Hálózati hiba esetén a legutóbbi gyorsítótár megmarad
     } finally {
       isFetchingWays = false;
     }
@@ -375,7 +373,6 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
       }
     }
 
-    // Teljes szélességű középső térkép vetítése (220m sugár -> 130px)
     List<LatLng> upcoming = routePoints.sublist(closestIdx);
     List<List<int>> pts = _projectRouteToDisplay(
       userPos: currentPos,
@@ -384,7 +381,6 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
       viewRadiusMeters: 220.0,
     );
 
-    // Környező utcák szakaszainak vetítése a dupla kontúrvonalakhoz
     List<List<int>> bgSegs = _projectBackgroundRoads(
       userPos: currentPos,
       headingDeg: currentHeading,
@@ -478,7 +474,6 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
         int x2 = ((dx2 * cosA - dy2 * sinA) * scale).round();
         int y2 = (-(dx2 * sinA + dy2 * cosA) * scale).round();
 
-        // Csak a látható középső térképsávon belüli szakaszokat küldjük át
         if ((x1.abs() < 175 || x2.abs() < 175) &&
             (y1 > -140 && y1 < 52 || y2 > -140 && y2 < 52)) {
           if ((x2 - x1).abs() + (y2 - y1).abs() > 8) {
@@ -495,7 +490,6 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     }
     return segments;
   }
-
   void _toggleSimulation() {
     if (routePoints.length < 2) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -633,4 +627,110 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
                     ? Colors.greenAccent
                     : Colors.orangeAccent,
                 fontSize: 13,
- 
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(10.0),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: searchController,
+                    style: const TextStyle(color: Colors.white),
+                    decoration: InputDecoration(
+                      hintText: t('search_hint'),
+                      hintStyle: const TextStyle(color: Colors.white54),
+                      filled: true,
+                      fillColor: const Color(0xFF222222),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                    onSubmitted: _searchAndRoute,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                ElevatedButton(
+                  onPressed: () => _searchAndRoute(searchController.text),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.green,
+                    padding: const EdgeInsets.symmetric(
+                        vertical: 16, horizontal: 16),
+                  ),
+                  child: const Icon(Icons.navigation, color: Colors.white),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: FlutterMap(
+              mapController: mapController,
+              options: MapOptions(
+                initialCenter: currentPos,
+                initialZoom: 14.0,
+              ),
+              children: [
+                TileLayer(
+                  urlTemplate:
+                      "https://api.mapbox.com/styles/v1/mapbox/dark-v11/tiles/256/{z}/{x}/{y}@2x?access_token=$mapboxToken",
+                  userAgentPackageName: 'com.motonav.app',
+                ),
+                if (routePoints.isNotEmpty)
+                  PolylineLayer(
+                    polylines: [
+                      Polyline(
+                        points: routePoints,
+                        strokeWidth: 5.0,
+                        color: Colors.greenAccent,
+                      ),
+                    ],
+                  ),
+                MarkerLayer(
+                  markers: [
+                    Marker(
+                      point: currentPos,
+                      width: 30,
+                      height: 30,
+                      child: const Icon(Icons.navigation,
+                          color: Colors.orange, size: 28),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.all(12),
+            color: Colors.black,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                ElevatedButton.icon(
+                  onPressed: _connectToEsp32,
+                  icon: const Icon(Icons.bluetooth_searching),
+                  label: Text(t('connect_btn')),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.orange,
+                    foregroundColor: Colors.black,
+                  ),
+                ),
+                ElevatedButton.icon(
+                  onPressed: _toggleSimulation,
+                  icon: Icon(isSimulating ? Icons.stop : Icons.play_arrow),
+                  label: Text(isSimulating ? t('sim_stop') : t('sim_start')),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor:
+                        isSimulating ? Colors.red : Colors.blueGrey,
+                    foregroundColor: Colors.white,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
