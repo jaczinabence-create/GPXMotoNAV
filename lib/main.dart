@@ -9,7 +9,6 @@ import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 import 'package:permission_handler/permission_handler.dart';
 
-// A TE MAPBOX TOKENED (kisbetus pk.-val)
 const String mapboxToken =
     "pk.eyJ1IjoiamFjemluYWJlbmNlIiwiYSI6ImNteDVkY3AzYjA2b2cyeXF3eGh6cGI2MzUifQ.wkWd_7EPYqVYWwAWJCkTeQ";
 
@@ -37,11 +36,16 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
   BluetoothDevice? connectedDevice;
   BluetoothCharacteristic? navCharacteristic;
   StreamSubscription<Position>? positionStream;
+  StreamSubscription<List<ScanResult>>? scanSubscription;
   Timer? simTimer;
 
-  String bleStatus = "Kijelző nincs csatlakoztatva";
-  LatLng currentPos = const LatLng(47.4979, 19.0402); // Alap: Budapest
+  // Nyelvi beállítás: 'hu' vagy 'en'
+  String lang = 'hu';
+
+  late String bleStatus;
+  LatLng currentPos = const LatLng(47.4979, 19.0402);
   double currentHeading = 0.0;
+  double currentSpeedKmh = 0.0;
 
   List<LatLng> routePoints = [];
   List<dynamic> routeSteps = [];
@@ -49,12 +53,67 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
   int totalEtaMin = 0;
 
   bool isSimulating = false;
+  bool isConnecting = false;
   int simIndex = 0;
+
+  // Szótár a kétnyelvű felülethez
+  static const Map<String, Map<String, String>> _strings = {
+    'hu': {
+      'disconnected': 'Kijelző nincs csatlakoztatva',
+      'searching': 'ESP32 keresése...',
+      'not_found': 'Nem található ESP32 kijelző',
+      'connected': 'Csatlakozva',
+      'search_hint': 'Hová motorozunk? (pl. Kékestető)',
+      'addr_not_found': 'Nem található ilyen cím.',
+      'plan_first': 'Előbb tervezz egy útvonalat!',
+      'connect_btn': 'ESP32 Csatlakozás',
+      'sim_start': 'Szimuláció',
+      'sim_stop': 'Stop',
+      'straight': 'Egyenesen',
+      'left': 'Balra',
+      'right': 'Jobbra',
+      'arrive': 'Megérkeztél',
+    },
+    'en': {
+      'disconnected': 'Display disconnected',
+      'searching': 'Scanning for ESP32...',
+      'not_found': 'ESP32 display not found',
+      'connected': 'Connected',
+      'search_hint': 'Where to ride? (e.g. Cheddar Gorge)',
+      'addr_not_found': 'Address not found.',
+      'plan_first': 'Plan a route first!',
+      'connect_btn': 'Connect ESP32',
+      'sim_start': 'Simulate',
+      'sim_stop': 'Stop',
+      'straight': 'Straight',
+      'left': 'Turn Left',
+      'right': 'Turn Right',
+      'arrive': 'Arrive',
+    },
+  };
+
+  String t(String key) => _strings[lang]![key] ?? key;
 
   @override
   void initState() {
     super.initState();
+    bleStatus = t('disconnected');
     _initPermissionsAndLocation();
+  }
+
+  void _toggleLanguage() {
+    setState(() {
+      lang = (lang == 'hu') ? 'en' : 'hu';
+      if (connectedDevice != null) {
+        String name = connectedDevice!.platformName.isNotEmpty
+            ? connectedDevice!.platformName
+            : "GPXMotoNAV-ESP32";
+        bleStatus = "${t('connected')}: $name";
+      } else {
+        bleStatus = t('disconnected');
+      }
+    });
+    _updateNavigationAndSend();
   }
 
   Future<void> _initPermissionsAndLocation() async {
@@ -82,37 +141,76 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
         setState(() {
           currentPos = LatLng(pos.latitude, pos.longitude);
           if (pos.heading > 0) currentHeading = pos.heading;
+          currentSpeedKmh = max(0.0, pos.speed * 3.6);
         });
         _updateNavigationAndSend();
       }
     });
   }
 
-  // 1. BLE Csatlakozás az ESP32-höz
+  // 1. Rugalmas BLE Csatlakozás (MotoNav-ESP32, GPXMotoNAV-ESP32 vagy Service UUID alapján)
   Future<void> _connectToEsp32() async {
-    setState(() => bleStatus = "ESP32 keresése...");
-    await FlutterBluePlus.startScan(timeout: const Duration(seconds: 6));
+    if (isConnecting) return;
+    isConnecting = true;
 
-    FlutterBluePlus.scanResults.listen((results) async {
+    setState(() => bleStatus = t('searching'));
+    await scanSubscription?.cancel();
+    await FlutterBluePlus.stopScan();
+
+    await FlutterBluePlus.startScan(timeout: const Duration(seconds: 8));
+
+    scanSubscription = FlutterBluePlus.scanResults.listen((results) async {
       for (ScanResult r in results) {
-        if (r.device.platformName == "MotoNav-ESP32") {
-          await FlutterBluePlus.stopScan();
-          await r.device.connect();
-          connectedDevice = r.device;
+        final devName = r.device.platformName;
+        final advName = r.advertisementData.advName;
+        final hasTargetService =
+            r.advertisementData.serviceUuids.contains(serviceUuid);
 
-          List<BluetoothService> services = await r.device.discoverServices();
-          for (var s in services) {
-            if (s.uuid == serviceUuid) {
-              for (var c in s.characteristics) {
-                if (c.uuid == charUuid) {
-                  navCharacteristic = c;
-                  setState(() => bleStatus = "Csatlakozva: MotoNav-ESP32");
-                  _updateNavigationAndSend();
+        final isTargetDevice = devName == "GPXMotoNAV-ESP32" ||
+            devName == "MotoNav-ESP32" ||
+            advName == "GPXMotoNAV-ESP32" ||
+            advName == "MotoNav-ESP32" ||
+            hasTargetService;
+
+        if (isTargetDevice && connectedDevice == null) {
+          await FlutterBluePlus.stopScan();
+          await scanSubscription?.cancel();
+
+          try {
+            await r.device.connect(autoConnect: false);
+            connectedDevice = r.device;
+
+            List<BluetoothService> services =
+                await r.device.discoverServices();
+            for (var s in services) {
+              if (s.uuid == serviceUuid) {
+                for (var c in s.characteristics) {
+                  if (c.uuid == charUuid) {
+                    navCharacteristic = c;
+                    final displayName =
+                        devName.isNotEmpty ? devName : "GPXMotoNAV-ESP32";
+                    setState(() {
+                      bleStatus = "${t('connected')}: $displayName";
+                    });
+                    _updateNavigationAndSend();
+                  }
                 }
               }
             }
+          } catch (_) {
+            connectedDevice = null;
+          } finally {
+            isConnecting = false;
           }
+          break;
         }
+      }
+    });
+
+    Future.delayed(const Duration(seconds: 8), () {
+      if (mounted && connectedDevice == null) {
+        setState(() => bleStatus = t('not_found'));
+        isConnecting = false;
       }
     });
   }
@@ -122,9 +220,8 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     if (query.trim().isEmpty) return;
     FocusScope.of(context).unfocus();
 
-    // Geokódolás (cím -> GPS koordináta)
     final geoUrl = Uri.parse(
-        "https://api.mapbox.com/geocoding/v5/mapbox.places/${Uri.encodeComponent(query)}.json?proximity=${currentPos.longitude},${currentPos.latitude}&access_token=$mapboxToken");
+        "https://api.mapbox.com/geocoding/v5/mapbox.places/${Uri.encodeComponent(query)}.json?language=$lang&proximity=${currentPos.longitude},${currentPos.latitude}&access_token=$mapboxToken");
     final geoRes = await http.get(geoUrl);
     if (geoRes.statusCode != 200) return;
 
@@ -133,7 +230,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     if (features.isEmpty) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("Nem található ilyen cím.")),
+          SnackBar(content: Text(t('addr_not_found'))),
         );
       }
       return;
@@ -142,9 +239,8 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     final destCoords = features[0]['center'];
     final destLatLng = LatLng(destCoords[1], destCoords[0]);
 
-    // Útvonal lekérése
     final dirUrl = Uri.parse(
-        "https://api.mapbox.com/directions/v5/mapbox/driving/${currentPos.longitude},${currentPos.latitude};${destLatLng.longitude},${destLatLng.latitude}?geometries=geojson&steps=true&access_token=$mapboxToken");
+        "https://api.mapbox.com/directions/v5/mapbox/driving/${currentPos.longitude},${currentPos.latitude};${destLatLng.longitude},${destLatLng.latitude}?geometries=geojson&steps=true&language=$lang&access_token=$mapboxToken");
     final dirRes = await http.get(dirUrl);
     if (dirRes.statusCode != 200) return;
 
@@ -172,7 +268,6 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
   Future<void> _updateNavigationAndSend() async {
     if (routePoints.isEmpty) return;
 
-    // Legközelebbi útvonalpont megkeresése
     int closestIdx = 0;
     double minDist = double.infinity;
     const Distance distCalc = Distance();
@@ -185,13 +280,12 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
       }
     }
 
-    // Következő manőver kinyerése
-    String txt = "Straight";
+    String txt = t('straight');
     int turnType = 0;
     int stepDistM = 100;
+    double turnAngleDeg = 0.0;
 
     if (routeSteps.isNotEmpty) {
-      // Megkeressük az első releváns lépést
       var step = routeSteps.firstWhere(
         (s) => (s['distance'] as num) > 15,
         orElse: () => routeSteps.last,
@@ -201,21 +295,24 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
       stepDistM = (step['distance'] as num).round();
 
       if (type == "arrive") {
-        txt = "Arrive";
+        txt = t('arrive');
         turnType = 3;
+        turnAngleDeg = 0.0;
       } else if (modifier.contains("left")) {
-        txt = "Turn Left";
+        txt = t('left');
         turnType = 1;
+        turnAngleDeg = modifier.contains("sharp") ? -120.0 : -75.0;
       } else if (modifier.contains("right")) {
-        txt = "Turn Right";
+        txt = t('right');
         turnType = 2;
+        turnAngleDeg = modifier.contains("sharp") ? 120.0 : 75.0;
       } else {
-        txt = "Straight";
+        txt = t('straight');
         turnType = 0;
+        turnAngleDeg = 0.0;
       }
     }
 
-    // Vektoros mini-térkép pontok generálása (következő 180 méter)
     List<LatLng> upcoming = routePoints.sublist(closestIdx);
     List<List<int>> pts = _projectRouteToDisplay(
       userPos: currentPos,
@@ -224,12 +321,13 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
       viewRadiusMeters: 180.0,
     );
 
-    // Hátralévő táv becslése
     double remMeters = 0;
     for (int i = closestIdx; i < routePoints.length - 1; i++) {
-      remMeters += distCalc.as(LengthUnit.Meter, routePoints[i], routePoints[i + 1]);
+      remMeters +=
+          distCalc.as(LengthUnit.Meter, routePoints[i], routePoints[i + 1]);
     }
 
+    // Kettős formátum: a jelenlegi és a bővített ESP32 firmware-rel is kompatibilis
     final payload = jsonEncode({
       "txt": txt,
       "d": stepDistM,
@@ -237,11 +335,15 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
       "rem": double.parse((remMeters / 1000.0).toStringAsFixed(1)),
       "eta": max(1, (remMeters / 800.0).round()),
       "pts": pts,
+      "angle": turnAngleDeg,
+      "dist": stepDistM,
+      "speed": isSimulating ? 54 : currentSpeedKmh.round(),
     });
 
     if (navCharacteristic != null) {
       try {
-        await navCharacteristic!.write(utf8.encode(payload), withoutResponse: true);
+        await navCharacteristic!
+            .write(utf8.encode(payload), withoutResponse: true);
       } catch (_) {}
     }
   }
@@ -281,12 +383,10 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     return screenPoints;
   }
 
-  // Szimuláció indítása (íróasztali teszthez)
-  // Szimuláció indítása (reális ~55 km/h tempóval)
   void _toggleSimulation() {
     if (routePoints.length < 2) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Előbb tervezz egy útvonalat!")),
+        SnackBar(content: Text(t('plan_first'))),
       );
       return;
     }
@@ -297,7 +397,6 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
       return;
     }
 
-    // Útvonal sűrítése kb. 15 méteres lépésekre (15 m/s ≈ 54 km/h)
     List<LatLng> smoothPoints = [];
     const Distance dist = Distance();
     for (int i = 0; i < routePoints.length - 1; i++) {
@@ -307,10 +406,10 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
       int steps = max(1, (segDist / 15.0).round());
 
       for (int s = 0; s < steps; s++) {
-        double t = s / steps;
+        double ratio = s / steps;
         smoothPoints.add(LatLng(
-          p1.latitude + (p2.latitude - p1.latitude) * t,
-          p1.longitude + (p2.longitude - p1.longitude) * t,
+          p1.latitude + (p2.latitude - p1.latitude) * ratio,
+          p1.longitude + (p2.longitude - p1.longitude) * ratio,
         ));
       }
     }
@@ -343,10 +442,10 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     });
   }
 
-
   @override
   void dispose() {
     simTimer?.cancel();
+    scanSubscription?.cancel();
     positionStream?.cancel();
     connectedDevice?.disconnect();
     super.dispose();
@@ -360,10 +459,25 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
         backgroundColor: Colors.black,
         title: const Text("GPXMotoNav", style: TextStyle(color: Colors.red)),
         actions: [
+          // Nyelvváltó gomb (HU / EN)
+          TextButton.icon(
+            onPressed: _toggleLanguage,
+            icon: const Icon(Icons.language, color: Colors.white70, size: 18),
+            label: Text(
+              lang.toUpperCase(),
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
           IconButton(
             icon: Icon(
-              connectedDevice != null ? Icons.bluetooth_connected : Icons.bluetooth,
-              color: connectedDevice != null ? Colors.greenAccent : Colors.orange,
+              connectedDevice != null
+                  ? Icons.bluetooth_connected
+                  : Icons.bluetooth,
+              color:
+                  connectedDevice != null ? Colors.greenAccent : Colors.orange,
             ),
             onPressed: _connectToEsp32,
           ),
@@ -371,7 +485,6 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
       ),
       body: Column(
         children: [
-          // Állapotsáv
           Container(
             width: double.infinity,
             color: Colors.black87,
@@ -379,12 +492,13 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
             child: Text(
               bleStatus,
               style: TextStyle(
-                color: connectedDevice != null ? Colors.greenAccent : Colors.orangeAccent,
+                color: connectedDevice != null
+                    ? Colors.greenAccent
+                    : Colors.orangeAccent,
                 fontSize: 13,
               ),
             ),
           ),
-          // Címkereső
           Padding(
             padding: const EdgeInsets.all(10.0),
             child: Row(
@@ -394,7 +508,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
                     controller: searchController,
                     style: const TextStyle(color: Colors.white),
                     decoration: InputDecoration(
-                      hintText: "Hová motorozunk? (pl. Kékestető)",
+                      hintText: t('search_hint'),
                       hintStyle: const TextStyle(color: Colors.white54),
                       filled: true,
                       fillColor: const Color(0xFF222222),
@@ -411,14 +525,14 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
                   onPressed: () => _searchAndRoute(searchController.text),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Colors.green,
-                    padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
+                    padding: const EdgeInsets.symmetric(
+                        vertical: 16, horizontal: 16),
                   ),
                   child: const Icon(Icons.navigation, color: Colors.white),
                 ),
               ],
             ),
           ),
-          // Mapbox Térkép
           Expanded(
             child: FlutterMap(
               mapController: mapController,
@@ -448,14 +562,14 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
                       point: currentPos,
                       width: 30,
                       height: 30,
-                      child: const Icon(Icons.navigation, color: Colors.orange, size: 28),
+                      child: const Icon(Icons.navigation,
+                          color: Colors.orange, size: 28),
                     ),
                   ],
                 ),
               ],
             ),
           ),
-          // Alsó vezérlőpanel
           Container(
             padding: const EdgeInsets.all(12),
             color: Colors.black,
@@ -465,15 +579,20 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
                 ElevatedButton.icon(
                   onPressed: _connectToEsp32,
                   icon: const Icon(Icons.bluetooth_searching),
-                  label: const Text("ESP32 Csatlakozás"),
-                  style: ElevatedButton.styleFrom(backgroundColor: Colors.orange),
+                  label: Text(t('connect_btn')),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.orange,
+                    foregroundColor: Colors.black,
+                  ),
                 ),
                 ElevatedButton.icon(
                   onPressed: _toggleSimulation,
                   icon: Icon(isSimulating ? Icons.stop : Icons.play_arrow),
-                  label: Text(isSimulating ? "Stop" : "Szimuláció"),
+                  label: Text(isSimulating ? t('sim_stop') : t('sim_start')),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: isSimulating ? Colors.red : Colors.blueGrey,
+                    backgroundColor:
+                        isSimulating ? Colors.red : Colors.blueGrey,
+                    foregroundColor: Colors.white,
                   ),
                 ),
               ],
