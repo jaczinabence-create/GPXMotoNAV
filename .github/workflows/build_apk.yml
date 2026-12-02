@@ -29,8 +29,42 @@ jobs:
         with:
           channel: 'stable'
 
-      - name: Install dependencies
-        run: flutter pub get
+      - name: Refresh Android v2 Embedding & Permissions
+        run: |
+          rm -rf android
+          flutter create . --platforms=android --org com.motonav --project-name gpxmotonav
+          python3 - << 'EOF'
+          # AndroidManifest.xml jogosultságok (BLE + GPS)
+          manifest_path = "android/app/src/main/AndroidManifest.xml"
+          with open(manifest_path, "r") as f:
+              manifest = f.read()
+
+          perms = """
+              <uses-permission android:name="android.permission.INTERNET"/>
+              <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+              <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+              <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30"/>
+              <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30"/>
+              <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation"/>
+              <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+          """
+          manifest = manifest.replace("<application", perms + "\n    <application", 1)
+          manifest = manifest.replace('android:label="gpxmotonav"', 'android:label="GPX motoNAV"')
+          with open(manifest_path, "w") as f:
+              f.write(manifest)
+
+          # minSdk = 21 beállítása a flutter_blue_plus-hoz
+          for gradle_file in ["android/app/build.gradle", "android/app/build.gradle.kts"]:
+              try:
+                  with open(gradle_file, "r") as f:
+                      g = f.read()
+                  g = g.replace("minSdk = flutter.minSdkVersion", "minSdk = 21")
+                  g = g.replace("minSdkVersion flutter.minSdkVersion", "minSdkVersion 21")
+                  with open(gradle_file, "w") as f:
+                      f.write(g)
+              except FileNotFoundError:
+                  pass
+          EOF
 
       - name: Generate Android Launcher Icons from assets/icon.png
         run: |
@@ -66,8 +100,10 @@ jobs:
                   os.remove(os.path.join(anydpi, f))
           EOF
 
-      - name: Build Android APK
-        run: flutter build apk --release
+      - name: Install dependencies & Build Android APK
+        run: |
+          flutter pub get
+          flutter build apk --release
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
