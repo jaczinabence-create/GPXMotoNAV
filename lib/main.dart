@@ -358,7 +358,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
       backgroundColor: const Color(0xFF121212),
       appBar: AppBar(
         backgroundColor: Colors.black,
-        title: const Text("MotoNav Companion", style: TextStyle(color: Colors.white)),
+        title: const Text("GPXMotoNav", style: TextStyle(color: Colors.red)),
         actions: [
           IconButton(
             icon: Icon(
@@ -394,7 +394,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
                     controller: searchController,
                     style: const TextStyle(color: Colors.white),
                     decoration: InputDecoration(
-                      hintText: "Hová motorozunk? (pl. Dobogókő)",
+                      hintText: "Hová motorozunk? (pl. Kékestető)",
                       hintStyle: const TextStyle(color: Colors.white54),
                       filled: true,
                       fillColor: const Color(0xFF222222),
