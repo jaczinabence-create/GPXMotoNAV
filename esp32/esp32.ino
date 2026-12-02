@@ -44,6 +44,9 @@ int routePtsCount = 0;
 #define ROUTE_COLOR  0x07F3 // Mentazöld útvonal
 #define TEXT_COLOR   0xFFFF // Fehér
 #define MUTED_COLOR  0x8410 // Szürke
+#define SILVER_LIGHT 0xEF7D // Világos ezüst
+#define SILVER_DARK  0x8410 // Sötét ezüst árnyék
+#define GOLD_COLOR   0xFEA0 // Aranyszín
 
 class MyServerCallbacks: public BLEServerCallbacks {
   void onConnect(BLEServer* pServer) {
@@ -88,6 +91,49 @@ class MyCallbacks: public BLECharacteristicCallbacks {
   }
 };
 
+void drawGpxMotoNavLogo() {
+  int ox = 68;
+  int oy = 115;
+
+  // 'G' betű (dőlt ezüst tömbök)
+  gfx->fillTriangle(ox + 18, oy, ox + 75, oy, ox + 12, oy + 12, SILVER_LIGHT);
+  gfx->fillTriangle(ox + 75, oy, ox + 69, oy + 12, ox + 12, oy + 12, SILVER_LIGHT);
+  gfx->fillTriangle(ox + 12, oy + 12, ox + 26, oy + 12, ox + 4, oy + 54, SILVER_DARK);
+  gfx->fillTriangle(ox + 26, oy + 12, ox + 18, oy + 54, ox + 4, oy + 54, SILVER_DARK);
+  gfx->fillTriangle(ox + 4, oy + 54, ox + 63, oy + 54, ox + 10, oy + 42, SILVER_LIGHT);
+  gfx->fillTriangle(ox + 63, oy + 54, ox + 69, oy + 42, ox + 10, oy + 42, SILVER_LIGHT);
+  gfx->fillRect(ox + 40, oy + 26, 28, 10, SILVER_LIGHT);
+  gfx->fillRect(ox + 54, oy + 26, 13, 24, SILVER_DARK);
+
+  // 'P' betű
+  int px = ox + 82;
+  gfx->fillTriangle(px + 14, oy, px + 28, oy, px + 2, oy + 54, SILVER_LIGHT);
+  gfx->fillTriangle(px + 28, oy, px + 16, oy + 54, px + 2, oy + 54, SILVER_LIGHT);
+  gfx->fillRect(px + 16, oy, 46, 12, SILVER_LIGHT);
+  gfx->fillRect(px + 50, oy, 14, 32, SILVER_DARK);
+  gfx->fillRect(px + 12, oy + 22, 48, 11, SILVER_LIGHT);
+
+  // 'X' betű + villám-kanyar szárny
+  int xx = ox + 152;
+  gfx->fillTriangle(xx + 8, oy, xx + 24, oy, xx + 58, oy + 54, SILVER_LIGHT);
+  gfx->fillTriangle(xx + 24, oy, xx + 72, oy + 54, xx + 58, oy + 54, SILVER_LIGHT);
+  gfx->fillTriangle(xx + 84, oy - 4, xx + 52, oy + 24, xx + 64, oy + 26, SILVER_LIGHT);
+  gfx->fillTriangle(xx + 52, oy + 24, xx + 2, oy + 54, xx + 36, oy + 32, SILVER_DARK);
+  gfx->fillTriangle(xx + 64, oy + 26, xx + 36, oy + 32, xx + 2, oy + 54, SILVER_LIGHT);
+
+  // Alatta aranyszínben: "motoNAV"
+  gfx->setTextColor(GOLD_COLOR);
+  gfx->setTextSize(3);
+  gfx->setCursor(116, 186);
+  gfx->print("motoNAV");
+
+  // Állapotszöveg alul
+  gfx->setTextColor(MUTED_COLOR);
+  gfx->setTextSize(2);
+  gfx->setCursor(82, 232);
+  gfx->print("Varakozas...");
+}
+
 void drawTurnArrow(int cx, int cy, int type) {
   gfx->fillRect(cx - 4, cy - 10, 8, 28, ACCENT_COLOR);
   if (type == 1) { // Balra
@@ -107,18 +153,10 @@ void drawTurnArrow(int cx, int cy, int type) {
 
 void drawNavigationUI() {
   gfx->fillScreen(BG_COLOR);
-  gfx->drawCircle(180, 180, 178, ACCENT_COLOR);
+  gfx->drawCircle(180, 180, 178, GOLD_COLOR);
 
   if (!deviceConnected) {
-    gfx->setTextColor(ACCENT_COLOR);
-    gfx->setTextSize(3);
-    gfx->setCursor(70, 140);
-    gfx->print("GPXMotoNAV");
-
-    gfx->setTextColor(TEXT_COLOR);
-    gfx->setTextSize(2);
-    gfx->setCursor(65, 195);
-    gfx->print("Varakozas...");
+    drawGpxMotoNavLogo();
     return;
   }
 
