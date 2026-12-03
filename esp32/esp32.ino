@@ -21,8 +21,9 @@ Arduino_GFX *gfx = new Arduino_ST77916(
   0, 0, 0, 0, st77916_150_init_operations, sizeof(st77916_150_init_operations)
 );
 
-// Off-screen vászon a középső térképhez (360x200 px -> nulla villogás!)
-Arduino_Canvas *mapCanvas = nullptr;
+// WROOM-barát, 2 sávos off-screen vászon (360x99 px = csak ~71 KB RAM -> 0 villogás!)
+#define STRIP_H 99
+Arduino_Canvas *stripCanvas = nullptr;
 
 // --- BLE UUID-K ---
 #define SERVICE_UUID        "4fafc201-1fb5-459e-8fcc-c5c9c331914b"
@@ -36,8 +37,10 @@ int stepDistMeters = 0;
 int turnType = 0;
 float remKm = 0.0;
 int speedKmh = 0;
+float targetHeading = 0.0;
+float currentHeading = 0.0;
 
-// Célpontok (amiket a telefon küld) és aktuális (interpolált) pontok a folyamatos mozgáshoz
+// Célpontok a telefontól + interpolált aktuális koordináták
 float curPts[14][2];
 float tgtPts[14][2];
 int routePtsCount = 0;
@@ -46,12 +49,13 @@ float curBg[12][4];
 float tgtBg[12][4];
 int bgRoadsCount = 0;
 
+unsigned long lastPacketMs = 0;
 unsigned long lastFrameMs = 0;
 
 // --- SZÍNEK (RGB565) ---
 #define BG_COLOR       0x0000 // Koromfekete
 #define RING_COLOR     0x2104 // Sötétszürke elválasztó
-#define ROAD_OUTLINE   0x8410 // Világosabb acélszürke kontúr a környező utakhoz
+#define ROAD_OUTLINE   0x9492 // Világos acélszürke dupla kontúrvonal a környező utakhoz
 #define ACCENT_COLOR   0xFD20 // Narancssárga
 #define ROUTE_COLOR    0x07F3 // Mentazöld fő útvonal
 #define ROUTE_BORDER   0x03E9 // Sötétzöld szegély
@@ -91,6 +95,9 @@ class MyCallbacks: public BLECharacteristicCallbacks {
         if (doc.containsKey("t")) turnType = doc["t"];
         if (doc.containsKey("r")) remKm = doc["r"];
         if (doc.containsKey("s")) speedKmh = doc["s"];
+        if (doc.containsKey("h")) targetHeading = doc["h"];
+
+        lastPacketMs = millis();
 
         if (oldDist != stepDistMeters || oldTurn != turnType ||
             abs(oldRem - remKm) > 0.05 || oldSpeed != speedKmh) {
@@ -143,7 +150,6 @@ void drawGpxMotoNavLogo() {
   int ox = 68;
   int oy = 115;
 
-  // 'G'
   gfx->fillTriangle(ox + 18, oy, ox + 75, oy, ox + 12, oy + 12, SILVER_LIGHT);
   gfx->fillTriangle(ox + 75, oy, ox + 69, oy + 12, ox + 12, oy + 12, SILVER_LIGHT);
   gfx->fillTriangle(ox + 12, oy + 12, ox + 26, oy + 12, ox + 4, oy + 54, SILVER_DARK);
@@ -153,7 +159,6 @@ void drawGpxMotoNavLogo() {
   gfx->fillRect(ox + 40, oy + 26, 28, 10, SILVER_LIGHT);
   gfx->fillRect(ox + 54, oy + 26, 13, 24, SILVER_DARK);
 
-  // 'P'
   int px = ox + 82;
   gfx->fillTriangle(px + 14, oy, px + 28, oy, px + 2, oy + 54, SILVER_LIGHT);
   gfx->fillTriangle(px + 28, oy, px + 16, oy + 54, px + 2, oy + 54, SILVER_LIGHT);
@@ -161,7 +166,6 @@ void drawGpxMotoNavLogo() {
   gfx->fillRect(px + 50, oy, 14, 32, SILVER_DARK);
   gfx->fillRect(px + 12, oy + 22, 48, 11, SILVER_LIGHT);
 
-  // 'X'
   int xx = ox + 152;
   gfx->fillTriangle(xx + 8, oy, xx + 24, oy, xx + 58, oy + 54, SILVER_LIGHT);
   gfx->fillTriangle(xx + 24, oy, xx + 72, oy + 54, xx + 58, oy + 54, SILVER_LIGHT);
@@ -198,7 +202,6 @@ void drawTurnArrow(int cx, int cy, int type) {
 }
 
 void drawHeaderAndFooter() {
-  // Felső sáv (Y: 0..88)
   gfx->fillRect(60, 18, 240, 68, BG_COLOR);
   drawTurnArrow(125, 56, turnType);
 
@@ -212,7 +215,6 @@ void drawHeaderAndFooter() {
   gfx->print(distText);
   gfx->drawFastHLine(40, 88, 280, RING_COLOR);
 
-  // Alsó sáv (Y: 288..360)
   gfx->drawFastHLine(55, 288, 250, RING_COLOR);
   gfx->fillRect(60, 296, 240, 34, BG_COLOR);
 
@@ -233,7 +235,7 @@ void drawDoubleContourCanvas(Arduino_GFX *c, int x1, int y1, int x2, int y2, int
   float dx = (float)(x2 - x1);
   float dy = (float)(y2 - y1);
   float len = sqrt(dx * dx + dy * dy);
-  if (len < 1.0) return;
+  if (len < 1.0f) return;
 
   int nx = (int)round((-dy / len) * halfWidth);
   int ny = (int)round((dx / len) * halfWidth);
@@ -254,67 +256,81 @@ void drawThickRouteCanvas(Arduino_GFX *c, int x1, int y1, int x2, int y2, int ra
   c->fillCircle(x2, y2, radius, color);
 }
 
-void renderSmoothMapFrame() {
-  // Simítás: aktuális pontok közelítése a célpontokhoz (25% / képkocka -> folyamatos csúszás)
-  for (int i = 0; i < routePtsCount; i++) {
-    curPts[i][0] += (tgtPts[i][0] - curPts[i][0]) * 0.28f;
-    curPts[i][1] += (tgtPts[i][1] - curPts[i][1]) * 0.28f;
-  }
-  for (int i = 0; i < bgRoadsCount; i++) {
-    for (int k = 0; k < 4; k++) {
-      curBg[i][k] += (tgtBg[i][k] - curBg[i][k]) * 0.28f;
-    }
-  }
-
-  Arduino_GFX *target = (mapCanvas != nullptr) ? (Arduino_GFX *)mapCanvas : gfx;
-  int yOffset = (mapCanvas != nullptr) ? 0 : 89;
-
-  if (mapCanvas != nullptr) {
-    mapCanvas->fillScreen(BG_COLOR);
-  } else {
-    gfx->fillRect(0, 89, 360, 198, BG_COLOR);
-  }
-
+// Egy 360x99-es vízszintes sáv kirajzolása és villogásmentes kitolása QSPI-n
+void renderMapStrip(int stripIndex) {
+  int stripTopY = 89 + stripIndex * STRIP_H; // strip 0: Y=89..187, strip 1: Y=188..286
   int mapCx = 180;
-  int mapCy = (mapCanvas != nullptr) ? 142 : 231;
+  int mapCyLocal = 231 - stripTopY; // Motor pozíciója a sáv koordinátarendszerében
 
-  // A) Környező utak: vékony dupla kontúrvonalak
+  stripCanvas->fillScreen(BG_COLOR);
+
+  // A) Környező utak: vékony dupla kontúrvonalak (útszegélyek)
   for (int i = 0; i < bgRoadsCount; i++) {
     int bx1 = mapCx + (int)round(curBg[i][0]);
-    int by1 = mapCy + (int)round(curBg[i][1]);
+    int by1 = mapCyLocal + (int)round(curBg[i][1]);
     int bx2 = mapCx + (int)round(curBg[i][2]);
-    int by2 = mapCy + (int)round(curBg[i][3]);
-    drawDoubleContourCanvas(target, bx1, by1, bx2, by2, 5, ROAD_OUTLINE);
+    int by2 = mapCyLocal + (int)round(curBg[i][3]);
+    drawDoubleContourCanvas(stripCanvas, bx1, by1, bx2, by2, 5, ROAD_OUTLINE);
   }
 
-  // B) Aktív útvonal: vastag mentazöld vonal sötétzöld szegéllyel
+  // B) Aktív útvonal: vastag mentazöld vonal sötétzöld kerettel
   if (routePtsCount >= 2) {
     for (int i = 0; i < routePtsCount - 1; i++) {
-      drawThickRouteCanvas(target,
-        mapCx + (int)round(curPts[i][0]), mapCy + (int)round(curPts[i][1]),
-        mapCx + (int)round(curPts[i + 1][0]), mapCy + (int)round(curPts[i + 1][1]),
+      drawThickRouteCanvas(stripCanvas,
+        mapCx + (int)round(curPts[i][0]), mapCyLocal + (int)round(curPts[i][1]),
+        mapCx + (int)round(curPts[i + 1][0]), mapCyLocal + (int)round(curPts[i + 1][1]),
         6, ROUTE_BORDER);
     }
     for (int i = 0; i < routePtsCount - 1; i++) {
-      drawThickRouteCanvas(target,
-        mapCx + (int)round(curPts[i][0]), mapCy + (int)round(curPts[i][1]),
-        mapCx + (int)round(curPts[i + 1][0]), mapCy + (int)round(curPts[i + 1][1]),
+      drawThickRouteCanvas(stripCanvas,
+        mapCx + (int)round(curPts[i][0]), mapCyLocal + (int)round(curPts[i][1]),
+        mapCx + (int)round(curPts[i + 1][0]), mapCyLocal + (int)round(curPts[i + 1][1]),
         4, ROUTE_COLOR);
     }
   } else {
-    drawThickRouteCanvas(target, mapCx, mapCy, mapCx, mapCy - 95, 4, ROUTE_COLOR);
+    drawThickRouteCanvas(stripCanvas, mapCx, mapCyLocal, mapCx, mapCyLocal - 95, 4, ROUTE_COLOR);
   }
 
-  // C) Motor nyíl
-  target->fillTriangle(mapCx, mapCy - 14, mapCx - 12, mapCy + 11, mapCx + 12, mapCy + 11, BG_COLOR);
-  target->fillTriangle(mapCx, mapCy - 11, mapCx - 9, mapCy + 8, mapCx + 9, mapCy + 8, ACCENT_COLOR);
+  // C) Motor nyíl (a 2. sávban van, Y=231 körül)
+  stripCanvas->fillTriangle(mapCx, mapCyLocal - 14, mapCx - 12, mapCyLocal + 11, mapCx + 12, mapCyLocal + 11, BG_COLOR);
+  stripCanvas->fillTriangle(mapCx, mapCyLocal - 11, mapCx - 9, mapCyLocal + 8, mapCx + 9, mapCyLocal + 8, ACCENT_COLOR);
 
-  // Külső kerek arany keret ívei a középső sávban
-  target->drawCircle(180, 180 - 89 + yOffset, 178, GOLD_COLOR);
-  target->drawCircle(180, 180 - 89 + yOffset, 177, GOLD_COLOR);
+  // D) Külső arany gyűrű ívei ebben a sávban
+  stripCanvas->drawCircle(180, 180 - stripTopY, 178, GOLD_COLOR);
+  stripCanvas->drawCircle(180, 180 - stripTopY, 177, GOLD_COLOR);
 
-  if (mapCanvas != nullptr) {
-    mapCanvas->flush();
+  // Az egész sáv kitolása egyetlen QSPI DMA transzferrel a kijelzőre!
+  gfx->draw16bitRGBBitmap(0, stripTopY, stripCanvas->getFramebuffer(), 360, STRIP_H);
+}
+
+void update30FpsPhysics(float dtSec) {
+  // 1. Mozgás-extrapoláció a sebesség (km/h) alapján két GPS csomag között -> valódi 30 FPS-es előrehaladás!
+  if (speedKmh > 2 && (millis() - lastPacketMs) < 1200) {
+    // 210m = 140px -> 1 m = 0.666 px
+    float pxPerSec = (speedKmh / 3.6f) * (140.0f / 210.0f);
+    float dyStep = pxPerSec * dtSec;
+
+    for (int i = 0; i < routePtsCount; i++) {
+      tgtPts[i][1] += dyStep;
+      curPts[i][1] += dyStep * 0.6f;
+    }
+    for (int i = 0; i < bgRoadsCount; i++) {
+      tgtBg[i][1] += dyStep;
+      tgtBg[i][3] += dyStep;
+      curBg[i][1] += dyStep * 0.6f;
+      curBg[i][3] += dyStep * 0.6f;
+    }
+  }
+
+  // 2. Sima rugós közelítés a telefon által küldött pontos koordinátákhoz
+  for (int i = 0; i < routePtsCount; i++) {
+    curPts[i][0] += (tgtPts[i][0] - curPts[i][0]) * 0.25f;
+    curPts[i][1] += (tgtPts[i][1] - curPts[i][1]) * 0.25f;
+  }
+  for (int i = 0; i < bgRoadsCount; i++) {
+    for (int k = 0; k < 4; k++) {
+      curBg[i][k] += (tgtBg[i][k] - curBg[i][k]) * 0.25f;
+    }
   }
 }
 
@@ -323,16 +339,13 @@ void setup() {
   pinMode(TFT_BL, OUTPUT);
   digitalWrite(TFT_BL, HIGH);
 
-  gfx->begin(20000000);
+  gfx->begin(40000000); // 40 MHz QSPI a villámgyors 30 FPS-hez
   gfx->invertDisplay(false);
   gfx->fillScreen(BG_COLOR);
 
-  // 360x198 off-screen puffer a középső térképsávhoz (Y=89..287)
-  mapCanvas = new Arduino_Canvas(360, 198, gfx, 0, 89);
-  if (!mapCanvas->begin(GFX_SKIP_OUTPUT_BEGIN)) {
-    delete mapCanvas;
-    mapCanvas = nullptr;
-  }
+  // 360x99-es sávpuffer (elfér a WROOM belső SRAM-jában!)
+  stripCanvas = new Arduino_Canvas(360, STRIP_H, gfx);
+  stripCanvas->begin(GFX_SKIP_OUTPUT_BEGIN);
 
   BLEDevice::init("GPXMotoNAV-ESP32");
   BLEDevice::setMTU(512);
@@ -380,10 +393,14 @@ void loop() {
     needsHeaderFooterRedraw = false;
   }
 
-  // 25 FPS folyamatos térképfrissítés (40 ms / képkocka)
+  // 30 FPS (33 ms / képkocka) folyamatos mozgás és villogásmentes sávrajzolás
   unsigned long now = millis();
-  if (now - lastFrameMs >= 40) {
+  if (now - lastFrameMs >= 33) {
+    float dt = (now - lastFrameMs) / 1000.0f;
     lastFrameMs = now;
-    renderSmoothMapFrame();
+
+    update30FpsPhysics(dt);
+    renderMapStrip(0);
+    renderMapStrip(1);
   }
 }
