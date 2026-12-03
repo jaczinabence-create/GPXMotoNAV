@@ -19,6 +19,20 @@ void main() {
   ));
 }
 
+class SearchSuggestion {
+  final String title;
+  final String subtitle;
+  final LatLng location;
+  final double distanceKm;
+
+  SearchSuggestion({
+    required this.title,
+    required this.subtitle,
+    required this.location,
+    required this.distanceKm,
+  });
+}
+
 class MotoNavScreen extends StatefulWidget {
   const MotoNavScreen({super.key});
 
@@ -32,18 +46,25 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
 
   final MapController mapController = MapController();
   final TextEditingController searchController = TextEditingController();
+  final FocusNode searchFocusNode = FocusNode();
 
   BluetoothDevice? connectedDevice;
   BluetoothCharacteristic? navCharacteristic;
   StreamSubscription<Position>? positionStream;
   StreamSubscription<List<ScanResult>>? scanSubscription;
   Timer? simTimer;
+  Timer? searchDebounce;
 
   String lang = 'hu';
   late String bleStatus;
   LatLng currentPos = const LatLng(47.4979, 19.0402);
+  LatLng? destinationPos;
+  String? destinationName;
   double currentHeading = 0.0;
   double currentSpeedKmh = 0.0;
+
+  List<SearchSuggestion> suggestions = [];
+  bool isSearchingPlaces = false;
 
   List<LatLng> routePoints = [];
   List<dynamic> routeSteps = [];
@@ -64,24 +85,28 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
       'searching': 'ESP32 keresése...',
       'not_found': 'Nem található ESP32 kijelző',
       'connected': 'Csatlakozva',
-      'search_hint': 'Hová motorozunk? (pl. Kékestető)',
-      'addr_not_found': 'Nem található ilyen cím.',
-      'plan_first': 'Előbb tervezz egy útvonalat!',
+      'search_hint': 'Cím, város, benzinkút, POI...',
+      'addr_not_found': 'Nem található ilyen hely.',
+      'plan_first': 'Előbb válassz egy úti célt!',
       'connect_btn': 'ESP32 Csatlakozás',
       'sim_start': 'Szimuláció',
       'sim_stop': 'Stop',
+      'min': 'perc',
+      'map_pin': 'Térképen kijelölt pont',
     },
     'en': {
       'disconnected': 'Display disconnected',
       'searching': 'Scanning for ESP32...',
       'not_found': 'ESP32 display not found',
       'connected': 'Connected',
-      'search_hint': 'Where to ride? (e.g. Cheddar Gorge)',
-      'addr_not_found': 'Address not found.',
-      'plan_first': 'Plan a route first!',
+      'search_hint': 'Address, city, fuel, POI...',
+      'addr_not_found': 'Place not found.',
+      'plan_first': 'Select a destination first!',
       'connect_btn': 'Connect ESP32',
       'sim_start': 'Simulate',
       'sim_stop': 'Stop',
+      'min': 'min',
+      'map_pin': 'Pinned location',
     },
   };
 
@@ -147,7 +172,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     if (isFetchingWays) return;
     if (lastWaysFetchPos != null) {
       const Distance d = Distance();
-      if (d.as(LengthUnit.Meter, lastWaysFetchPos!, center) < 80.0) {
+      if (d.as(LengthUnit.Meter, lastWaysFetchPos!, center) < 90.0) {
         return;
       }
     }
@@ -155,43 +180,51 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     isFetchingWays = true;
     lastWaysFetchPos = center;
 
+    final query =
+        '[out:json][timeout:6];way(around:320,${center.latitude},${center.longitude})["highway"~"motorway|trunk|primary|secondary|tertiary|residential|unclassified|roundabout|service"];out geom;';
+
+    final endpoints = [
+      "https://overpass-api.de/api/interpreter",
+      "https://overpass.kumi.systems/api/interpreter",
+      "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+    ];
+
     try {
-      final url = Uri.parse(
-          "https://api.mapbox.com/v4/mapbox.mapbox-streets-v8/tilequery/${center.longitude},${center.latitude}.json?radius=220&layers=road&limit=25&access_token=$mapboxToken");
-      final res = await http.get(url).timeout(const Duration(seconds: 4));
+      for (final base in endpoints) {
+        try {
+          final res = await http
+              .post(
+                Uri.parse(base),
+                headers: {"Content-Type": "application/x-www-form-urlencoded"},
+                body: {"data": query},
+              )
+              .timeout(const Duration(seconds: 5));
 
-      if (res.statusCode == 200) {
-        final data = jsonDecode(res.body);
-        final features = data['features'] as List? ?? [];
-        List<List<LatLng>> ways = [];
+          if (res.statusCode == 200) {
+            final data = jsonDecode(res.body);
+            final elements = data['elements'] as List? ?? [];
+            List<List<LatLng>> ways = [];
 
-        for (var f in features) {
-          final geom = f['geometry'];
-          if (geom == null) continue;
-          if (geom['type'] == 'LineString') {
-            List<LatLng> pts = [];
-            for (var c in geom['coordinates']) {
-              pts.add(
-                  LatLng((c[1] as num).toDouble(), (c[0] as num).toDouble()));
-            }
-            if (pts.length >= 2) ways.add(pts);
-          } else if (geom['type'] == 'MultiLineString') {
-            for (var line in geom['coordinates']) {
-              List<LatLng> pts = [];
-              for (var c in line) {
-                pts.add(
-                    LatLng((c[1] as num).toDouble(), (c[0] as num).toDouble()));
+            for (var el in elements) {
+              if (el['geometry'] != null) {
+                List<LatLng> pts = [];
+                for (var g in el['geometry']) {
+                  pts.add(LatLng(
+                      (g['lat'] as num).toDouble(),
+                      (g['lon'] as num).toDouble()));
+                }
+                if (pts.length >= 2) ways.add(pts);
               }
-              if (pts.length >= 2) ways.add(pts);
+            }
+
+            if (ways.isNotEmpty) {
+              cachedNearbyWays = ways;
+              _updateNavigationAndSend();
+              break;
             }
           }
-        }
-        if (ways.isNotEmpty) {
-          cachedNearbyWays = ways;
-          _updateNavigationAndSend();
-        }
+        } catch (_) {}
       }
-    } catch (_) {
     } finally {
       isFetchingWays = false;
     }
@@ -266,28 +299,73 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     });
   }
 
-  Future<void> _searchAndRoute(String query) async {
-    if (query.trim().isEmpty) return;
-    FocusScope.of(context).unfocus();
-
-    final geoUrl = Uri.parse(
-        "https://api.mapbox.com/geocoding/v5/mapbox.places/${Uri.encodeComponent(query)}.json?language=$lang&proximity=${currentPos.longitude},${currentPos.latitude}&access_token=$mapboxToken");
-    final geoRes = await http.get(geoUrl);
-    if (geoRes.statusCode != 200) return;
-
-    final geoData = jsonDecode(geoRes.body);
-    final features = geoData['features'] as List;
-    if (features.isEmpty) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(t('addr_not_found'))),
-        );
-      }
+  // Élő autocomplete keresés gépelés közben (Waze / Google Maps stílusban)
+  void _onSearchChanged(String value) {
+    searchDebounce?.cancel();
+    if (value.trim().length < 2) {
+      setState(() {
+        suggestions = [];
+        isSearchingPlaces = false;
+      });
       return;
     }
 
-    final destCoords = features[0]['center'];
-    final destLatLng = LatLng(destCoords[1], destCoords[0]);
+    setState(() => isSearchingPlaces = true);
+    searchDebounce = Timer(const Duration(milliseconds: 300), () async {
+      await _fetchAutocompleteSuggestions(value.trim());
+    });
+  }
+
+  Future<void> _fetchAutocompleteSuggestions(String query) async {
+    try {
+      final url = Uri.parse(
+          "https://api.mapbox.com/geocoding/v5/mapbox.places/${Uri.encodeComponent(query)}.json?autocomplete=true&limit=6&language=$lang&proximity=${currentPos.longitude},${currentPos.latitude}&types=address,poi,place,locality,neighborhood&access_token=$mapboxToken");
+      final res = await http.get(url).timeout(const Duration(seconds: 5));
+
+      if (res.statusCode == 200 && mounted) {
+        final data = jsonDecode(res.body);
+        final features = data['features'] as List? ?? [];
+        const Distance d = Distance();
+
+        List<SearchSuggestion> loaded = [];
+        for (var f in features) {
+          final coords = f['center'] as List;
+          final loc = LatLng(
+              (coords[1] as num).toDouble(), (coords[0] as num).toDouble());
+          final fullName = (f['place_name'] ?? f['text'] ?? "").toString();
+          final title = (f['text'] ?? fullName).toString();
+          String subtitle = fullName;
+          if (subtitle.startsWith("$title, ")) {
+            subtitle = subtitle.substring(title.length + 2);
+          }
+          final distKm = d.as(LengthUnit.Meter, currentPos, loc) / 1000.0;
+
+          loaded.add(SearchSuggestion(
+            title: title,
+            subtitle: subtitle,
+            location: loc,
+            distanceKm: distKm,
+          ));
+        }
+
+        setState(() {
+          suggestions = loaded;
+          isSearchingPlaces = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => isSearchingPlaces = false);
+    }
+  }
+
+  Future<void> _routeToDestination(LatLng destLatLng, String label) async {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      suggestions = [];
+      destinationPos = destLatLng;
+      destinationName = label;
+      searchController.text = label;
+    });
 
     final dirUrl = Uri.parse(
         "https://api.mapbox.com/directions/v5/mapbox/driving/${currentPos.longitude},${currentPos.latitude};${destLatLng.longitude},${destLatLng.latitude}?geometries=geojson&overview=full&steps=true&language=$lang&access_token=$mapboxToken");
@@ -296,7 +374,14 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
 
     final dirData = jsonDecode(dirRes.body);
     final routes = dirData['routes'] as List;
-    if (routes.isEmpty) return;
+    if (routes.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(t('addr_not_found'))),
+        );
+      }
+      return;
+    }
 
     final route = routes[0];
     final coords = route['geometry']['coordinates'] as List;
@@ -306,14 +391,35 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
       routePoints = coords.map((c) => LatLng(c[1], c[0])).toList();
       routeSteps = legs[0]['steps'] as List;
       totalRemainingKm = (route['distance'] as num) / 1000.0;
-      totalEtaMin = ((route['duration'] as num) / 60.0).round();
+      totalEtaMin = max(1, ((route['duration'] as num) / 60.0).round());
       simIndex = 0;
     });
 
-    mapController.move(currentPos, 15.0);
+    // Kamera igazítása úgy, hogy a motor és a cél is jól látszódjon
+    final bounds = LatLngBounds.fromPoints([currentPos, destLatLng, ...routePoints]);
+    mapController.fitCamera(
+      CameraFit.bounds(bounds: bounds, padding: const EdgeInsets.all(55)),
+    );
+
     lastWaysFetchPos = null;
     await _fetchNearbyRoadsIfNeeded(currentPos);
     _updateNavigationAndSend();
+  }
+
+  void _clearRouteAndSearch() {
+    simTimer?.cancel();
+    setState(() {
+      isSimulating = false;
+      searchController.clear();
+      suggestions = [];
+      routePoints = [];
+      routeSteps = [];
+      destinationPos = null;
+      destinationName = null;
+      totalRemainingKm = 0.0;
+      totalEtaMin = 0;
+    });
+    mapController.move(currentPos, 15.0);
   }
       Future<void> _updateNavigationAndSend() async {
     if (routePoints.isEmpty) return;
@@ -382,7 +488,9 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
       }
     }
 
-    List<LatLng> upcoming = routePoints.sublist(closestIdx);
+    int startIdx = min(closestIdx + 1, routePoints.length - 1);
+    List<LatLng> upcoming = [currentPos, ...routePoints.sublist(startIdx)];
+
     List<List<int>> pts = _projectRouteToDisplay(
       userPos: currentPos,
       headingDeg: currentHeading,
@@ -401,6 +509,13 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     for (int i = closestIdx; i < routePoints.length - 1; i++) {
       remMeters +=
           distCalc.as(LengthUnit.Meter, routePoints[i], routePoints[i + 1]);
+    }
+
+    if (mounted) {
+      setState(() {
+        totalRemainingKm = remMeters / 1000.0;
+        totalEtaMin = max(1, (remMeters / 800.0).round());
+      });
     }
 
     final payload = jsonEncode({
@@ -427,7 +542,9 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     required List<LatLng> route,
     double viewRadiusMeters = 210.0,
   }) {
-    List<List<int>> screenPoints = [];
+    List<List<int>> screenPoints = [
+      [0, 0]
+    ];
     const double metersPerLat = 111320.0;
     final double metersPerLon = 111320.0 * cos(userPos.latitude * pi / 180.0);
 
@@ -436,7 +553,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     final double sinA = sin(rad);
     final double scale = 140.0 / viewRadiusMeters;
 
-    for (var pt in route) {
+    for (var pt in route.skip(1)) {
       double dx = (pt.longitude - userPos.longitude) * metersPerLon;
       double dy = (pt.latitude - userPos.latitude) * metersPerLat;
 
@@ -446,8 +563,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
       int px = (rotX * scale).round().clamp(-165, 165);
       int py = (-rotY * scale).round().clamp(-140, 50);
 
-      if (screenPoints.isEmpty ||
-          (screenPoints.last[0] - px).abs() > 4 ||
+      if ((screenPoints.last[0] - px).abs() > 4 ||
           (screenPoints.last[1] - py).abs() > 4) {
         screenPoints.add([px, py]);
       }
@@ -485,7 +601,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
 
         if ((x1.abs() < 175 || x2.abs() < 175) &&
             ((y1 > -142 && y1 < 52) || (y2 > -142 && y2 < 52))) {
-          if ((x2 - x1).abs() + (y2 - y1).abs() > 10) {
+          if ((x2 - x1).abs() + (y2 - y1).abs() > 8) {
             segments.add([
               x1.clamp(-170, 170),
               y1.clamp(-140, 50),
@@ -563,6 +679,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
   @override
   void dispose() {
     simTimer?.cancel();
+    searchDebounce?.cancel();
     scanSubscription?.cancel();
     positionStream?.cancel();
     connectedDevice?.disconnect();
@@ -629,7 +746,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
           Container(
             width: double.infinity,
             color: Colors.black87,
-            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 16),
+            padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 16),
             child: Text(
               bleStatus,
               style: TextStyle(
@@ -641,73 +758,203 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.all(10.0),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: searchController,
-                    style: const TextStyle(color: Colors.white),
-                    decoration: InputDecoration(
-                      hintText: t('search_hint'),
-                      hintStyle: const TextStyle(color: Colors.white54),
-                      filled: true,
-                      fillColor: const Color(0xFF222222),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: BorderSide.none,
-                      ),
-                    ),
-                    onSubmitted: _searchAndRoute,
-                  ),
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
+            child: TextField(
+              controller: searchController,
+              focusNode: searchFocusNode,
+              style: const TextStyle(color: Colors.white),
+              onChanged: _onSearchChanged,
+              onSubmitted: (val) async {
+                if (suggestions.isNotEmpty) {
+                  await _routeToDestination(
+                      suggestions.first.location, suggestions.first.title);
+                } else if (val.trim().isNotEmpty) {
+                  await _fetchAutocompleteSuggestions(val.trim());
+                  if (suggestions.isNotEmpty) {
+                    await _routeToDestination(
+                        suggestions.first.location, suggestions.first.title);
+                  }
+                }
+              },
+              decoration: InputDecoration(
+                hintText: t('search_hint'),
+                hintStyle: const TextStyle(color: Colors.white54),
+                prefixIcon: const Icon(Icons.search, color: Colors.orange),
+                suffixIcon: isSearchingPlaces
+                    ? const Padding(
+                        padding: EdgeInsets.all(12.0),
+                        child: SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.orange,
+                          ),
+                        ),
+                      )
+                    : (searchController.text.isNotEmpty ||
+                            routePoints.isNotEmpty)
+                        ? IconButton(
+                            icon: const Icon(Icons.close,
+                                color: Colors.white70),
+                            onPressed: _clearRouteAndSearch,
+                          )
+                        : null,
+                filled: true,
+                fillColor: const Color(0xFF222222),
+                contentPadding:
+                    const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide.none,
                 ),
-                const SizedBox(width: 8),
-                ElevatedButton(
-                  onPressed: () => _searchAndRoute(searchController.text),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.green,
-                    padding: const EdgeInsets.symmetric(
-                        vertical: 16, horizontal: 16),
-                  ),
-                  child: const Icon(Icons.navigation, color: Colors.white),
-                ),
-              ],
+              ),
             ),
           ),
           Expanded(
-            child: FlutterMap(
-              mapController: mapController,
-              options: MapOptions(
-                initialCenter: currentPos,
-                initialZoom: 14.0,
-              ),
+            child: Stack(
               children: [
-                TileLayer(
-                  urlTemplate:
-                      "https://api.mapbox.com/styles/v1/mapbox/dark-v11/tiles/256/{z}/{x}/{y}@2x?access_token=$mapboxToken",
-                  userAgentPackageName: 'com.motonav.app',
-                ),
-                if (routePoints.isNotEmpty)
-                  PolylineLayer(
-                    polylines: [
-                      Polyline(
-                        points: routePoints,
-                        strokeWidth: 5.0,
-                        color: Colors.greenAccent,
-                      ),
-                    ],
+                FlutterMap(
+                  mapController: mapController,
+                  options: MapOptions(
+                    initialCenter: currentPos,
+                    initialZoom: 14.0,
+                    onLongPress: (tapPosition, point) {
+                      _routeToDestination(point, t('map_pin'));
+                    },
                   ),
-                MarkerLayer(
-                  markers: [
-                    Marker(
-                      point: currentPos,
-                      width: 30,
-                      height: 30,
-                      child: const Icon(Icons.navigation,
-                          color: Colors.orange, size: 28),
+                  children: [
+                    TileLayer(
+                      urlTemplate:
+                          "https://api.mapbox.com/styles/v1/mapbox/dark-v11/tiles/256/{z}/{x}/{y}@2x?access_token=$mapboxToken",
+                      userAgentPackageName: 'com.motonav.app',
+                    ),
+                    if (routePoints.isNotEmpty)
+                      PolylineLayer(
+                        polylines: [
+                          Polyline(
+                            points: routePoints,
+                            strokeWidth: 5.0,
+                            color: Colors.greenAccent,
+                          ),
+                        ],
+                      ),
+                    MarkerLayer(
+                      markers: [
+                        Marker(
+                          point: currentPos,
+                          width: 32,
+                          height: 32,
+                          child: const Icon(Icons.navigation,
+                              color: Colors.orange, size: 28),
+                        ),
+                        if (destinationPos != null)
+                          Marker(
+                            point: destinationPos!,
+                            width: 36,
+                            height: 36,
+                            child: const Icon(Icons.location_on,
+                                color: Colors.redAccent, size: 34),
+                          ),
+                      ],
                     ),
                   ],
                 ),
+                // Lebegő Waze/Google Maps stílusú találati lista gépeléskor
+                if (suggestions.isNotEmpty)
+                  Positioned(
+                    top: 0,
+                    left: 10,
+                    right: 10,
+                    child: Material(
+                      color: const Color(0xFF1E1E1E),
+                      elevation: 8,
+                      borderRadius: BorderRadius.circular(12),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 280),
+                        child: ListView.separated(
+                          shrinkWrap: true,
+                          padding: EdgeInsets.zero,
+                          itemCount: suggestions.length,
+                          separatorBuilder: (_, __) => const Divider(
+                              height: 1, color: Colors.white12),
+                          itemBuilder: (context, index) {
+                            final item = suggestions[index];
+                            return ListTile(
+                              dense: true,
+                              leading: const Icon(Icons.place,
+                                  color: Colors.orangeAccent),
+                              title: Text(
+                                item.title,
+                                style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.bold),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              subtitle: Text(
+                                item.subtitle,
+                                style: const TextStyle(
+                                    color: Colors.white60, fontSize: 12),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              trailing: Text(
+                                "${item.distanceKm.toStringAsFixed(1)} km",
+                                style: const TextStyle(
+                                    color: Colors.greenAccent,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600),
+                              ),
+                              onTap: () => _routeToDestination(
+                                  item.location, item.title),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                  ),
+                // Aktív útvonal összefoglaló sáv a térkép alján
+                if (routePoints.isNotEmpty && suggestions.isEmpty)
+                  Positioned(
+                    bottom: 10,
+                    left: 12,
+                    right: 12,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          vertical: 10, horizontal: 14),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withOpacity(0.88),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                            color: const Color(0xFFD4AF37), width: 1),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.route,
+                              color: Colors.greenAccent, size: 22),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              destinationName ?? "",
+                              style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            "${totalRemainingKm.toStringAsFixed(1)} km • $totalEtaMin ${t('min')}",
+                            style: const TextStyle(
+                                color: Colors.greenAccent,
+                                fontWeight: FontWeight.bold),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -733,7 +980,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
                   style: ElevatedButton.styleFrom(
                     backgroundColor:
                         isSimulating ? Colors.red : Colors.blueGrey,
-                    foregroundColor: Colors.white,
+                                        foregroundColor: Colors.white,
                   ),
                 ),
               ],
