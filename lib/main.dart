@@ -147,7 +147,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     if (isFetchingWays) return;
     if (lastWaysFetchPos != null) {
       const Distance d = Distance();
-      if (d.as(LengthUnit.Meter, lastWaysFetchPos!, center) < 100.0) {
+      if (d.as(LengthUnit.Meter, lastWaysFetchPos!, center) < 80.0) {
         return;
       }
     }
@@ -156,26 +156,33 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     lastWaysFetchPos = center;
 
     try {
-      final query =
-          '[out:json][timeout:6];way(around:320,${center.latitude},${center.longitude})["highway"~"motorway|trunk|primary|secondary|tertiary|residential|unclassified|roundabout"];out geom;';
       final url = Uri.parse(
-          "https://overpass-api.de/api/interpreter?data=${Uri.encodeComponent(query)}");
-      final res = await http.get(url).timeout(const Duration(seconds: 6));
+          "https://api.mapbox.com/v4/mapbox.mapbox-streets-v8/tilequery/${center.longitude},${center.latitude}.json?radius=220&layers=road&limit=25&access_token=$mapboxToken");
+      final res = await http.get(url).timeout(const Duration(seconds: 4));
 
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
-        final elements = data['elements'] as List? ?? [];
+        final features = data['features'] as List? ?? [];
         List<List<LatLng>> ways = [];
 
-        for (var el in elements) {
-          if (el['geometry'] != null) {
+        for (var f in features) {
+          final geom = f['geometry'];
+          if (geom == null) continue;
+          if (geom['type'] == 'LineString') {
             List<LatLng> pts = [];
-            for (var g in el['geometry']) {
-              pts.add(LatLng((g['lat'] as num).toDouble(),
-                  (g['lon'] as num).toDouble()));
+            for (var c in geom['coordinates']) {
+              pts.add(
+                  LatLng((c[1] as num).toDouble(), (c[0] as num).toDouble()));
             }
-            if (pts.length >= 2) {
-              ways.add(pts);
+            if (pts.length >= 2) ways.add(pts);
+          } else if (geom['type'] == 'MultiLineString') {
+            for (var line in geom['coordinates']) {
+              List<LatLng> pts = [];
+              for (var c in line) {
+                pts.add(
+                    LatLng((c[1] as num).toDouble(), (c[0] as num).toDouble()));
+              }
+              if (pts.length >= 2) ways.add(pts);
             }
           }
         }
@@ -308,8 +315,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     await _fetchNearbyRoadsIfNeeded(currentPos);
     _updateNavigationAndSend();
   }
-
-  Future<void> _updateNavigationAndSend() async {
+      Future<void> _updateNavigationAndSend() async {
     if (routePoints.isEmpty) return;
 
     int closestIdx = 0;
@@ -397,12 +403,12 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
           distCalc.as(LengthUnit.Meter, routePoints[i], routePoints[i + 1]);
     }
 
-    // Rövidített kulcsok ("d","t","r","s","p","b"), hogy biztosan beférjen a BLE csomagba!
     final payload = jsonEncode({
       "d": stepDistM,
       "t": turnType,
       "r": double.parse((remMeters / 1000.0).toStringAsFixed(1)),
       "s": isSimulating ? 54 : currentSpeedKmh.round(),
+      "h": currentHeading.round(),
       "p": pts,
       "b": bgSegs,
     });
@@ -445,7 +451,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
           (screenPoints.last[1] - py).abs() > 4) {
         screenPoints.add([px, py]);
       }
-      if (screenPoints.length >= 11) break;
+      if (screenPoints.length >= 8) break;
     }
     return screenPoints;
   }
@@ -488,12 +494,13 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
             ]);
           }
         }
-        if (segments.length >= 10) return segments;
+        if (segments.length >= 7) return segments;
       }
     }
     return segments;
   }
-      void _toggleSimulation() {
+
+  void _toggleSimulation() {
     if (routePoints.length < 2) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(t('plan_first'))),
@@ -507,7 +514,6 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
       return;
     }
 
-    // 4 méterenkénti sűrű pontok + 250 ms-os frissítés = folyamatos mozgás!
     List<LatLng> smoothPoints = [];
     const Distance dist = Distance();
     for (int i = 0; i < routePoints.length - 1; i++) {
