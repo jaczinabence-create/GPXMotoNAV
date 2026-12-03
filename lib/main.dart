@@ -50,7 +50,6 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
   double totalRemainingKm = 0.0;
   int totalEtaMin = 0;
 
-  // Környező utcák gyorsítótára
   List<List<LatLng>> cachedNearbyWays = [];
   LatLng? lastWaysFetchPos;
   bool isFetchingWays = false;
@@ -129,7 +128,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     positionStream = Geolocator.getPositionStream(
       locationSettings: const LocationSettings(
         accuracy: LocationAccuracy.bestForNavigation,
-        distanceFilter: 2,
+        distanceFilter: 1,
       ),
     ).listen((Position pos) {
       if (!isSimulating) {
@@ -148,7 +147,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     if (isFetchingWays) return;
     if (lastWaysFetchPos != null) {
       const Distance d = Distance();
-      if (d.as(LengthUnit.Meter, lastWaysFetchPos!, center) < 120.0) {
+      if (d.as(LengthUnit.Meter, lastWaysFetchPos!, center) < 100.0) {
         return;
       }
     }
@@ -158,10 +157,10 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
 
     try {
       final query =
-          '[out:json][timeout:5];way(around:350,${center.latitude},${center.longitude})["highway"~"motorway|trunk|primary|secondary|tertiary|residential|unclassified|roundabout"];out geom;';
+          '[out:json][timeout:6];way(around:320,${center.latitude},${center.longitude})["highway"~"motorway|trunk|primary|secondary|tertiary|residential|unclassified|roundabout"];out geom;';
       final url = Uri.parse(
           "https://overpass-api.de/api/interpreter?data=${Uri.encodeComponent(query)}");
-      final res = await http.get(url).timeout(const Duration(seconds: 5));
+      final res = await http.get(url).timeout(const Duration(seconds: 6));
 
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
@@ -180,7 +179,10 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
             }
           }
         }
-        cachedNearbyWays = ways;
+        if (ways.isNotEmpty) {
+          cachedNearbyWays = ways;
+          _updateNavigationAndSend();
+        }
       }
     } catch (_) {
     } finally {
@@ -302,6 +304,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     });
 
     mapController.move(currentPos, 15.0);
+    lastWaysFetchPos = null;
     await _fetchNearbyRoadsIfNeeded(currentPos);
     _updateNavigationAndSend();
   }
@@ -378,14 +381,14 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
       userPos: currentPos,
       headingDeg: currentHeading,
       route: upcoming,
-      viewRadiusMeters: 220.0,
+      viewRadiusMeters: 210.0,
     );
 
     List<List<int>> bgSegs = _projectBackgroundRoads(
       userPos: currentPos,
       headingDeg: currentHeading,
       ways: cachedNearbyWays,
-      viewRadiusMeters: 220.0,
+      viewRadiusMeters: 210.0,
     );
 
     double remMeters = 0;
@@ -394,14 +397,14 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
           distCalc.as(LengthUnit.Meter, routePoints[i], routePoints[i + 1]);
     }
 
+    // Rövidített kulcsok ("d","t","r","s","p","b"), hogy biztosan beférjen a BLE csomagba!
     final payload = jsonEncode({
       "d": stepDistM,
       "t": turnType,
-      "rem": double.parse((remMeters / 1000.0).toStringAsFixed(1)),
-      "eta": max(1, (remMeters / 800.0).round()),
-      "speed": isSimulating ? 54 : currentSpeedKmh.round(),
-      "pts": pts,
-      "bg": bgSegs,
+      "r": double.parse((remMeters / 1000.0).toStringAsFixed(1)),
+      "s": isSimulating ? 54 : currentSpeedKmh.round(),
+      "p": pts,
+      "b": bgSegs,
     });
 
     if (navCharacteristic != null) {
@@ -416,7 +419,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     required LatLng userPos,
     required double headingDeg,
     required List<LatLng> route,
-    double viewRadiusMeters = 220.0,
+    double viewRadiusMeters = 210.0,
   }) {
     List<List<int>> screenPoints = [];
     const double metersPerLat = 111320.0;
@@ -425,7 +428,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     final double rad = -headingDeg * pi / 180.0;
     final double cosA = cos(rad);
     final double sinA = sin(rad);
-    final double scale = 135.0 / viewRadiusMeters;
+    final double scale = 140.0 / viewRadiusMeters;
 
     for (var pt in route) {
       double dx = (pt.longitude - userPos.longitude) * metersPerLon;
@@ -435,14 +438,14 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
       double rotY = dx * sinA + dy * cosA;
 
       int px = (rotX * scale).round().clamp(-165, 165);
-      int py = (-rotY * scale).round().clamp(-138, 48);
+      int py = (-rotY * scale).round().clamp(-140, 50);
 
       if (screenPoints.isEmpty ||
-          (screenPoints.last[0] - px).abs() > 3 ||
-          (screenPoints.last[1] - py).abs() > 3) {
+          (screenPoints.last[0] - px).abs() > 4 ||
+          (screenPoints.last[1] - py).abs() > 4) {
         screenPoints.add([px, py]);
       }
-      if (screenPoints.length >= 16) break;
+      if (screenPoints.length >= 11) break;
     }
     return screenPoints;
   }
@@ -451,7 +454,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     required LatLng userPos,
     required double headingDeg,
     required List<List<LatLng>> ways,
-    double viewRadiusMeters = 220.0,
+    double viewRadiusMeters = 210.0,
   }) {
     List<List<int>> segments = [];
     const double metersPerLat = 111320.0;
@@ -460,7 +463,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     final double rad = -headingDeg * pi / 180.0;
     final double cosA = cos(rad);
     final double sinA = sin(rad);
-    final double scale = 135.0 / viewRadiusMeters;
+    final double scale = 140.0 / viewRadiusMeters;
 
     for (var way in ways) {
       for (int i = 0; i < way.length - 1; i++) {
@@ -475,8 +478,8 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
         int y2 = (-(dx2 * sinA + dy2 * cosA) * scale).round();
 
         if ((x1.abs() < 175 || x2.abs() < 175) &&
-            (y1 > -140 && y1 < 52 || y2 > -140 && y2 < 52)) {
-          if ((x2 - x1).abs() + (y2 - y1).abs() > 8) {
+            ((y1 > -142 && y1 < 52) || (y2 > -142 && y2 < 52))) {
+          if ((x2 - x1).abs() + (y2 - y1).abs() > 10) {
             segments.add([
               x1.clamp(-170, 170),
               y1.clamp(-140, 50),
@@ -485,12 +488,12 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
             ]);
           }
         }
-        if (segments.length >= 14) return segments;
+        if (segments.length >= 10) return segments;
       }
     }
     return segments;
   }
-  void _toggleSimulation() {
+      void _toggleSimulation() {
     if (routePoints.length < 2) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(t('plan_first'))),
@@ -504,13 +507,14 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
       return;
     }
 
+    // 4 méterenkénti sűrű pontok + 250 ms-os frissítés = folyamatos mozgás!
     List<LatLng> smoothPoints = [];
     const Distance dist = Distance();
     for (int i = 0; i < routePoints.length - 1; i++) {
       LatLng p1 = routePoints[i];
       LatLng p2 = routePoints[i + 1];
       double segDist = dist.as(LengthUnit.Meter, p1, p2);
-      int steps = max(1, (segDist / 15.0).round());
+      int steps = max(1, (segDist / 4.0).round());
 
       for (int s = 0; s < steps; s++) {
         double ratio = s / steps;
@@ -527,7 +531,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
       simIndex = 0;
     });
 
-    simTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+    simTimer = Timer.periodic(const Duration(milliseconds: 250), (timer) {
       if (simIndex >= smoothPoints.length - 1) {
         timer.cancel();
         setState(() => isSimulating = false);
