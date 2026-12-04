@@ -50,11 +50,12 @@ extension _LocationActions on _MotoNavScreenState {
         now.difference(lastSpeedLimitFetch!).inSeconds < 25) {
       return;
     }
-    if (lastSpeedLimitFetch != null) {
+    if (lastSpeedLimitPosition != null) {
       const Distance distance = Distance();
-      if (distance.as(LengthUnit.Meter, currentPos, center) < 45) return;
+      if (distance.as(LengthUnit.Meter, lastSpeedLimitPosition!, center) < 45) return;
     }
     lastSpeedLimitFetch = now;
+    lastSpeedLimitPosition = center;
     final query = '[out:json][timeout:8];'
         'way(around:45,${center.latitude},${center.longitude})'
         '["highway"]["maxspeed"];out center tags;';
