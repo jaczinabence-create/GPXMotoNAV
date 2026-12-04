@@ -45,10 +45,14 @@ extension _SimulationActions on _MotoNavScreenState {
     simTimer = Timer.periodic(const Duration(milliseconds: 250), (timer) {
       if (simIndex >= smoothPoints.length - 1) {
         timer.cancel();
+        final finalPoint = smoothPoints.last;
         setState(() {
+          currentPos = finalPoint;
           isSimulating = false;
           currentSpeedKmh = 0.0;
         });
+        _recordTripPoint(finalPoint, speedKmh: 54.0);
+        _finishTripRecording();
         return;
       }
 
@@ -63,6 +67,7 @@ extension _SimulationActions on _MotoNavScreenState {
         simIndex++;
       });
 
+      _recordTripPoint(currentPos, speedKmh: 54.0);
       _fetchNearbyRoadsIfNeeded(currentPos);
       mapController.move(currentPos, 16.0);
       _updateNavigationAndSend();
