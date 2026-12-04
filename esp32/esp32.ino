@@ -37,6 +37,7 @@ int stepDistMeters = 0;
 int turnType = 0;
 float remKm = 0.0;
 int speedKmh = 0;
+bool imperialUnits = false;
 float targetHeading = 0.0;
 float currentHeading = 0.0;
 
@@ -90,17 +91,19 @@ class MyCallbacks: public BLECharacteristicCallbacks {
         int oldTurn = turnType;
         float oldRem = remKm;
         int oldSpeed = speedKmh;
+        bool oldUnits = imperialUnits;
 
         if (doc.containsKey("d")) stepDistMeters = doc["d"];
         if (doc.containsKey("t")) turnType = doc["t"];
         if (doc.containsKey("r")) remKm = doc["r"];
         if (doc.containsKey("s")) speedKmh = doc["s"];
+        if (doc.containsKey("u")) imperialUnits = (doc["u"] == 1);
         if (doc.containsKey("h")) targetHeading = doc["h"];
 
         lastPacketMs = millis();
 
         if (oldDist != stepDistMeters || oldTurn != turnType ||
-            abs(oldRem - remKm) > 0.05 || oldSpeed != speedKmh) {
+            abs(oldRem - remKm) > 0.05 || oldSpeed != speedKmh || oldUnits != imperialUnits) {
           needsHeaderFooterRedraw = true;
         }
 
@@ -205,9 +208,17 @@ void drawHeaderAndFooter() {
   gfx->fillRect(60, 18, 240, 68, BG_COLOR);
   drawTurnArrow(125, 56, turnType);
 
-  String distText = (stepDistMeters >= 1000)
-    ? String(stepDistMeters / 1000.0, 1) + "km"
-    : String(stepDistMeters) + "m";
+  String distText;
+  if (imperialUnits) {
+    float feet = stepDistMeters * 3.28084f;
+    distText = feet >= 528.0f
+      ? String(feet / 5280.0f, 1) + "mi"
+      : String((int)round(feet)) + "ft";
+  } else {
+    distText = (stepDistMeters >= 1000)
+      ? String(stepDistMeters / 1000.0f, 1) + "km"
+      : String(stepDistMeters) + "m";
+  }
 
   gfx->setTextColor(TEXT_COLOR);
   gfx->setTextSize(4);
@@ -218,7 +229,11 @@ void drawHeaderAndFooter() {
   gfx->drawFastHLine(55, 288, 250, RING_COLOR);
   gfx->fillRect(60, 296, 240, 34, BG_COLOR);
 
-  String footerText = String(speedKmh) + " km/h | " + String(remKm, 1) + " km";
+  float displaySpeed = imperialUnits ? speedKmh * 0.621371f : speedKmh;
+  float displayRemaining = imperialUnits ? remKm * 0.621371f : remKm;
+  String footerText = String((int)round(displaySpeed)) +
+      (imperialUnits ? " mph | " : " km/h | ") +
+      String(displayRemaining, 1) + (imperialUnits ? " mi" : " km");
   int16_t x1, y1;
   uint16_t w, h;
   gfx->setTextSize(2);
