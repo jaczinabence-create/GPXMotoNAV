@@ -207,60 +207,97 @@ extension _SearchActions on _MotoNavScreenState {
 
   Future<void> _fetchNearbyPoi(String category) async {
     final tagFilter = switch (category) {
-      'fuel' => 'node(around:5000,${currentPos.latitude},${currentPos.longitude})["amenity"="fuel"];way(around:5000,${currentPos.latitude},${currentPos.longitude})["amenity"="fuel"];',
-      'food' => 'node(around:5000,${currentPos.latitude},${currentPos.longitude})["amenity"~"restaurant|cafe|fast_food"];way(around:5000,${currentPos.latitude},${currentPos.longitude})["amenity"~"restaurant|cafe|fast_food"];',
-      'shop' => 'node(around:5000,${currentPos.latitude},${currentPos.longitude})["shop"~"supermarket|convenience|mall"];way(around:5000,${currentPos.latitude},${currentPos.longitude})["shop"~"supermarket|convenience|mall"];',
-      'parking' => 'node(around:5000,${currentPos.latitude},${currentPos.longitude})["amenity"="parking"];way(around:5000,${currentPos.latitude},${currentPos.longitude})["amenity"="parking"];',
+      'fuel' => '["amenity"="fuel"]',
+      'food' => '["amenity"~"restaurant|cafe|fast_food|pub"]',
+      'shop' => '["shop"~"supermarket|convenience|mall"]',
+      'parking' => '["amenity"="parking"]',
       _ => '',
     };
     if (tagFilter.isEmpty) return;
+
     setState(() {
       isSearchingPlaces = true;
       suggestions = [];
       isSearchFocused = true;
     });
-    final query = '[out:json][timeout:15];($tagFilter);out center tags;';
+
+    final query = '[out:json][timeout:20];'
+        'nwr(around:5000,${currentPos.latitude},${currentPos.longitude})'
+        '$tagFilter;out center tags;';
     final endpoints = [
       'https://overpass-api.de/api/interpreter',
       'https://overpass.kumi.systems/api/interpreter',
+      'https://overpass.nchc.org.tw/api/interpreter',
     ];
+
     try {
       http.Response? response;
+      String lastFailure = 'network';
       for (final endpoint in endpoints) {
+        // Prefer POST; retry the same mirror with GET if POST is rejected.
         try {
-          final result = await http.post(Uri.parse(endpoint),
-              headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-              body: {'data': query}).timeout(const Duration(seconds: 18));
+          final result = await http.post(
+            Uri.parse(endpoint),
+            headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+            body: {'data': query},
+          ).timeout(const Duration(seconds: 22));
           if (result.statusCode == 200) {
             response = result;
             break;
           }
-        } catch (_) {}
+          lastFailure = 'HTTP ${result.statusCode}';
+        } catch (e) {
+          lastFailure = e is TimeoutException ? 'timeout' : 'network';
+        }
+
+        try {
+          final getUri = Uri.parse(endpoint).replace(
+            queryParameters: {'data': query},
+          );
+          final result = await http.get(getUri)
+              .timeout(const Duration(seconds: 18));
+          if (result.statusCode == 200) {
+            response = result;
+            break;
+          }
+          lastFailure = 'HTTP ${result.statusCode}';
+        } catch (e) {
+          lastFailure = e is TimeoutException ? 'timeout' : 'network';
+        }
       }
-      if (response == null) throw Exception('POI service unavailable');
-      final data = jsonDecode(response.body);
-      final elements = data['elements'] as List? ?? [];
+
+      if (response == null) throw Exception(lastFailure);
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map || decoded['elements'] is! List) {
+        throw const FormatException('Invalid Overpass response');
+      }
+
+      final elements = decoded['elements'] as List;
       const Distance distance = Distance();
       final found = <SearchSuggestion>[];
       for (final raw in elements) {
-        final el = Map<String, dynamic>.from(raw as Map);
+        if (raw is! Map) continue;
+        final el = Map<String, dynamic>.from(raw);
         final tags = Map<String, dynamic>.from(el['tags'] ?? {});
         final center = el['center'] as Map?;
         final lat = el['lat'] ?? center?['lat'];
         final lon = el['lon'] ?? center?['lon'];
-        if (lat == null || lon == null) continue;
-        final point = LatLng((lat as num).toDouble(), (lon as num).toDouble());
+        if (lat is! num || lon is! num) continue;
+
+        final point = LatLng(lat.toDouble(), lon.toDouble());
         final name = (tags['name'] ?? tags['brand'] ?? tags['operator'] ??
             (lang == 'hu' ? 'Névtelen hely' : 'Unnamed place')).toString();
-        final type = (tags['amenity'] ?? tags['shop'] ?? category).toString().replaceAll('_', ' ');
+        final type = (tags['amenity'] ?? tags['shop'] ?? category)
+            .toString().replaceAll('_', ' ');
         final km = distance.as(LengthUnit.Meter, currentPos, point) / 1000.0;
         found.add(SearchSuggestion(
           title: name,
-          subtitle: '${type[0].toUpperCase()}${type.substring(1)} • ${km < 1 ? (km * 1000).round().toString() + ' m' : km.toStringAsFixed(1) + ' km'}',
+          subtitle: type.isEmpty ? category : type,
           location: point,
           distanceKm: km,
         ));
       }
+
       found.sort((a, b) => a.distanceKm.compareTo(b.distanceKm));
       if (!mounted) return;
       setState(() {
@@ -269,13 +306,22 @@ extension _SearchActions on _MotoNavScreenState {
       });
       if (found.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(lang == 'hu' ? 'Nem találtam közeli helyet.' : 'No nearby places found.')));
+          content: Text(lang == 'hu'
+              ? 'Nem találtam közeli helyet 5 km-en belül.'
+              : 'No matching places found within 5 km.'),
+        ));
       }
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
       setState(() => isSearchingPlaces = false);
+      final detail = error is Exception
+          ? error.toString().replaceFirst('Exception: ', '')
+          : 'unknown';
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(lang == 'hu' ? 'A közeli helyek keresése most nem sikerült.' : 'Nearby search failed. Please try again.')));
+        content: Text(lang == 'hu'
+            ? 'A közeli keresés nem sikerült ($detail). Próbáld újra.'
+            : 'Nearby search failed ($detail). Please try again.'),
+      ));
     }
   }
 }
