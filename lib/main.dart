@@ -16,6 +16,7 @@ part 'search_actions.dart';
 part 'navigation_actions.dart';
 part 'simulation_actions.dart';
 part 'settings_actions.dart';
+part 'trip_actions.dart';
 
 
 const String mapboxToken =
@@ -89,6 +90,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
   Timer? simTimer;
   Timer? searchDebounce;
   Timer? themeTimer;
+  Timer? tripSaveTimer;
 
   String lang = 'hu';
   String mapMode = 'auto';
@@ -101,6 +103,13 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
   String? destinationName;
   double currentHeading = 0.0;
   double currentSpeedKmh = 0.0;
+  int? currentSpeedLimitKmh;
+  DateTime? lastSpeedLimitFetch;
+  bool isRecordingTrip = false;
+  DateTime? tripStartedAt;
+  LatLng? tripStartPosition;
+  List<Map<String, dynamic>> activeTripPoints = [];
+  List<Map<String, dynamic>> savedTrips = [];
 
   List<SearchSuggestion> suggestions = [];
   bool isSearchingPlaces = false;
@@ -174,6 +183,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     _initPermissionsAndLocation();
     _loadPreferences();
     _startThemeMonitor();
+    _loadTripHistory();
   }
 
   void _toggleLanguage() {
@@ -195,6 +205,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
   void dispose() {
     simTimer?.cancel();
     themeTimer?.cancel();
+    tripSaveTimer?.cancel();
     searchDebounce?.cancel();
     scanSubscription?.cancel();
     positionStream?.cancel();
@@ -436,6 +447,27 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
                   ),
                 ),
                 Positioned(
+                  top: 66,
+                  left: 12,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                    decoration: BoxDecoration(color: const Color(0xF20D1015),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFF59616B))),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Container(width: 34, height: 34,
+                        decoration: BoxDecoration(color: Colors.white, shape: BoxShape.circle,
+                          border: Border.all(color: const Color(0xFFE04444), width: 3)),
+                        alignment: Alignment.center,
+                        child: Text(currentSpeedLimitKmh == null ? '—' :
+                          (unitSystem == 'imperial' ? (currentSpeedLimitKmh! * 0.621371).round().toString() : currentSpeedLimitKmh.toString()),
+                          style: const TextStyle(color: Colors.black, fontSize: 14, fontWeight: FontWeight.w900))),
+                      const SizedBox(width: 7),
+                      Text(_speedUnit, style: const TextStyle(color: Color(0xFFD4AF37), fontSize: 10, fontWeight: FontWeight.bold)),
+                    ]),
+                  ),
+                ),
+                Positioned(
                   top: 12,
                   right: 12,
                   child: Container(
@@ -600,6 +632,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
         ],
       ),
           _buildSettingsPage(),
+          _buildTripHistoryPage(),
         ],
       ),
       bottomNavigationBar: NavigationBar(
@@ -610,6 +643,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
         destinations: [
           NavigationDestination(icon: const Icon(Icons.map_outlined), selectedIcon: const Icon(Icons.map), label: lang == 'hu' ? 'Térkép' : 'Map'),
           NavigationDestination(icon: const Icon(Icons.settings_outlined), selectedIcon: const Icon(Icons.settings), label: lang == 'hu' ? 'Beállítások' : 'Settings'),
+          NavigationDestination(icon: const Icon(Icons.route_outlined), selectedIcon: const Icon(Icons.route), label: lang == 'hu' ? 'Utak' : 'Trips'),
         ],
       ),
     );
