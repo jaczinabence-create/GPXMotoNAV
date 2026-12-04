@@ -1,8 +1,6 @@
 part of 'main.dart';
 
 extension _SettingsActions on _MotoNavScreenState {
-  String unitSystem = 'metric';
-
   String get _speedUnit => unitSystem == 'imperial' ? 'mph' : 'km/h';
 
   int _formatSpeed(double speedKmh) =>
