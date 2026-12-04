@@ -23,14 +23,14 @@ void main() {
   runApp(MaterialApp(
     debugShowCheckedModeBanner: false,
     theme: ThemeData.dark().copyWith(
-      scaffoldBackgroundColor: const Color(0xFF101114),
+      scaffoldBackgroundColor: const Color(0xFF080A0D),
       colorScheme: ColorScheme.fromSeed(
         seedColor: const Color(0xFFD4AF37),
         brightness: Brightness.dark,
-        surface: const Color(0xFF191A1E),
+        surface: const Color(0xFF171C23),
       ),
       appBarTheme: const AppBarTheme(
-        backgroundColor: Color(0xFF090A0C),
+        backgroundColor: Color(0xFF10141A),
         foregroundColor: Colors.white,
         elevation: 0,
         centerTitle: false,
@@ -39,7 +39,7 @@ void main() {
         style: ElevatedButton.styleFrom(
           elevation: 0,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(16),
           ),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
         ),
@@ -196,9 +196,9 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF101114),
+      backgroundColor: const Color(0xFF080A0D),
       appBar: AppBar(
-        backgroundColor: const Color(0xFF090A0C),
+        backgroundColor: const Color(0xFF10141A),
         title: RichText(
           text: const TextSpan(
             children: [
@@ -242,7 +242,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
                   ? Icons.bluetooth_connected
                   : Icons.bluetooth,
               color:
-                  connectedDevice != null ? Colors.greenAccent : Colors.orange,
+                  connectedDevice != null ? Color(0xFF8DE0B5) : Color(0xFFD4AF37),
             ),
             onPressed: _connectToEsp32,
           ),
@@ -252,14 +252,14 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
         children: [
           Container(
             width: double.infinity,
-            color: const Color(0xFF191A1E),
+            color: const Color(0xFF171C23),
             padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 16),
             child: Text(
               bleStatus,
               style: TextStyle(
                 color: connectedDevice != null
-                    ? Colors.greenAccent
-                    : Colors.orangeAccent,
+                    ? Color(0xFF8DE0B5)
+                    : Color(0xFFD4AF37),
                 fontSize: 13,
               ),
             ),
@@ -286,7 +286,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
               decoration: InputDecoration(
                 hintText: t('search_hint'),
                 hintStyle: const TextStyle(color: Colors.white54),
-                prefixIcon: const Icon(Icons.search, color: Colors.orange),
+                prefixIcon: const Icon(Icons.search, color: Color(0xFFD4AF37)),
                 suffixIcon: isSearchingPlaces
                     ? const Padding(
                         padding: EdgeInsets.all(12.0),
@@ -295,7 +295,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
                           height: 18,
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
-                            color: Colors.orange,
+                            color: Color(0xFFD4AF37),
                           ),
                         ),
                       )
@@ -308,13 +308,13 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
                           )
                         : null,
                 filled: true,
-                fillColor: const Color(0xFF1B1D22),
+                fillColor: const Color(0xFF171C23),
                 enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(16),
                   borderSide: const BorderSide(color: Color(0xFF34363D)),
                 ),
                 focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(16),
                   borderSide: const BorderSide(color: Color(0xFFD4AF37), width: 1.4),
                 ),
                 contentPadding:
@@ -362,7 +362,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
                   children: [
                     TileLayer(
                       urlTemplate:
-                          "https://api.mapbox.com/styles/v1/mapbox/dark-v11/tiles/256/{z}/{x}/{y}@2x?access_token=$mapboxToken",
+                          "https://api.mapbox.com/styles/v1/mapbox/outdoors-v12/tiles/256/{z}/{x}/{y}@2x?access_token=$mapboxToken",
                       userAgentPackageName: 'com.motonav.app',
                     ),
                     if (routePoints.isNotEmpty)
@@ -371,7 +371,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
                           Polyline(
                             points: routePoints,
                             strokeWidth: 5.0,
-                            color: Colors.greenAccent,
+                            color: Color(0xFF8DE0B5),
                           ),
                         ],
                       ),
@@ -382,7 +382,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
                           width: 32,
                           height: 32,
                           child: const Icon(Icons.navigation,
-                              color: Colors.orange, size: 28),
+                              color: Color(0xFFD4AF37), size: 28),
                         ),
                         if (destinationPos != null)
                           Marker(
@@ -390,11 +390,69 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
                             width: 36,
                             height: 36,
                             child: const Icon(Icons.location_on,
-                                color: Colors.redAccent, size: 34),
+                                color: const Color(0xFFFF6B62), size: 34),
                           ),
                       ],
                     ),
                   ],
+                ),
+                Positioned(
+                  top: 12,
+                  left: 12,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+                    decoration: BoxDecoration(
+                      color: const Color(0xF20D1015),
+                      borderRadius: BorderRadius.circular(13),
+                      border: Border.all(color: const Color(0xFF59616B)),
+                      boxShadow: const [BoxShadow(color: Colors.black45, blurRadius: 12)],
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          currentSpeedKmh.round().toString().padLeft(2, '0'),
+                          style: const TextStyle(
+                            color: Color(0xFFD7DCE2),
+                            fontSize: 28,
+                            height: 1,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(width: 5),
+                        const Padding(
+                          padding: EdgeInsets.only(bottom: 3),
+                          child: Text('km/h', style: TextStyle(
+                            color: Color(0xFFD4AF37),
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                          )),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                Positioned(
+                  top: 12,
+                  right: 12,
+                  child: Container(
+                    width: 46,
+                    height: 46,
+                    decoration: BoxDecoration(
+                      color: const Color(0xF20D1015),
+                      shape: BoxShape.circle,
+                      border: Border.all(color: const Color(0xFF59616B)),
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Icon(Icons.navigation_rounded, color: Color(0xFFD4AF37), size: 18),
+                        Text('${currentHeading.round()}°', style: const TextStyle(
+                          color: Color(0xFFD7DCE2), fontSize: 9, fontWeight: FontWeight.bold,
+                        )),
+                      ],
+                    ),
+                  ),
                 ),
                 if (suggestions.isNotEmpty)
                   Positioned(
@@ -409,7 +467,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
-                              color: Colors.orange.withOpacity(0.5), width: 1),
+                              color: Color(0xFFD4AF37).withOpacity(0.5), width: 1),
                         ),
                         constraints: const BoxConstraints(maxHeight: 310),
                         child: ListView.separated(
@@ -423,7 +481,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
                             return ListTile(
                               dense: true,
                               leading: const Icon(Icons.place,
-                                  color: Colors.orangeAccent),
+                                  color: Color(0xFFD4AF37)),
                               title: Text(
                                 item.title,
                                 style: const TextStyle(
@@ -451,7 +509,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
                                       ? "${(item.distanceKm * 1000).round()} m"
                                       : "${item.distanceKm.toStringAsFixed(1)} km",
                                   style: const TextStyle(
-                                      color: Colors.greenAccent,
+                                      color: Color(0xFF8DE0B5),
                                       fontSize: 12,
                                       fontWeight: FontWeight.bold),
                                 ),
@@ -481,7 +539,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
                       child: Row(
                         children: [
                           const Icon(Icons.route,
-                              color: Colors.greenAccent, size: 22),
+                              color: Color(0xFF8DE0B5), size: 22),
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
@@ -497,7 +555,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
                           Text(
                             "${totalRemainingKm.toStringAsFixed(1)} km • $totalEtaMin ${t('min')}",
                             style: const TextStyle(
-                                color: Colors.greenAccent,
+                                color: Color(0xFF8DE0B5),
                                 fontWeight: FontWeight.bold),
                           ),
                         ],
@@ -510,7 +568,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
           Container(
             padding: const EdgeInsets.all(12),
             decoration: const BoxDecoration(
-              color: Color(0xFF090A0C),
+              color: Color(0xFF10141A),
               border: Border(top: BorderSide(color: Color(0xFF292B31))),
             ),
             child: Row(
@@ -521,7 +579,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
                   icon: const Icon(Icons.bluetooth_searching),
                   label: Text(t('connect_btn')),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.orange,
+                    backgroundColor: Color(0xFFD4AF37),
                     foregroundColor: Colors.black,
                   ),
                 ),
@@ -545,7 +603,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
 
   Widget _poiChip(IconData icon, String label) {
     return ActionChip(
-      avatar: Icon(icon, size: 16, color: Colors.orangeAccent),
+      avatar: Icon(icon, size: 16, color: Color(0xFFD4AF37)),
       label: Text(label,
           style: const TextStyle(color: Colors.white, fontSize: 12)),
       backgroundColor: const Color(0xFF262626),
