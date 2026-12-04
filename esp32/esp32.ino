@@ -250,14 +250,14 @@ void drawHeaderAndFooter() {
 }
 
 void drawSpeedLimitBadge() {
-  if (speedLimitKmh < 0) return;
-  int shown = imperialUnits ? (int)round(speedLimitKmh * 0.621371f) : speedLimitKmh;
+  int shown = speedLimitKmh < 0 ? -1 :
+    (imperialUnits ? (int)round(speedLimitKmh * 0.621371f) : speedLimitKmh);
   gfx->fillCircle(307, 116, 25, 0xE8E8);
   gfx->drawCircle(307, 116, 25, 0xF800);
   gfx->drawCircle(307, 116, 23, 0xF800);
   gfx->setTextColor(0x0000);
   gfx->setTextSize(shown >= 100 ? 2 : 3);
-  String value = String(shown);
+  String value = shown < 0 ? "-" : String(shown);
   int16_t x1, y1;
   uint16_t w, h;
   gfx->getTextBounds(value, 0, 0, &x1, &y1, &w, &h);
