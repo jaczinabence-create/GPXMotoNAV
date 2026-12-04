@@ -92,6 +92,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
 
   String lang = 'hu';
   String mapMode = 'auto';
+  String unitSystem = 'metric';
   bool isNightMap = false;
   int selectedTab = 0;
   late String bleStatus;
