@@ -14,6 +14,7 @@ extension _LocationActions on _MotoNavScreenState {
         currentPos = LatLng(pos.latitude, pos.longitude);
       });
       mapController.move(currentPos, 15.0);
+      _refreshMapTheme();
       _fetchNearbyRoadsIfNeeded(currentPos);
     } catch (_) {}
 
