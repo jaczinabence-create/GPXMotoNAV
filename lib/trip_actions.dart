@@ -38,8 +38,14 @@ extension _TripActions on _MotoNavScreenState {
   }
 
   void _recordTripPosition(Position position) {
+    _recordTripPoint(
+      LatLng(position.latitude, position.longitude),
+      speedKmh: max(0.0, position.speed * 3.6),
+    );
+  }
+
+  void _recordTripPoint(LatLng point, {double speedKmh = 0}) {
     if (!isRecordingTrip) return;
-    final point = LatLng(position.latitude, position.longitude);
     if (activeTripPoints.isNotEmpty) {
       final last = activeTripPoints.last;
       final meters = Geolocator.distanceBetween(
@@ -52,7 +58,7 @@ extension _TripActions on _MotoNavScreenState {
       'lat': point.latitude,
       'lon': point.longitude,
       'time': DateTime.now().toIso8601String(),
-      'speedKmh': max(0.0, position.speed * 3.6),
+      'speedKmh': max(0.0, speedKmh),
     });
     if (activeTripPoints.length % 5 == 0) _persistActiveTrip();
   }
