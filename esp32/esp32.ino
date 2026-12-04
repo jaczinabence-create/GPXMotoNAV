@@ -37,6 +37,7 @@ int stepDistMeters = 0;
 int turnType = 0;
 float remKm = 0.0;
 int speedKmh = 0;
+int speedLimitKmh = -1;
 bool imperialUnits = false;
 float targetHeading = 0.0;
 float currentHeading = 0.0;
@@ -92,18 +93,20 @@ class MyCallbacks: public BLECharacteristicCallbacks {
         float oldRem = remKm;
         int oldSpeed = speedKmh;
         bool oldUnits = imperialUnits;
+        int oldLimit = speedLimitKmh;
 
         if (doc.containsKey("d")) stepDistMeters = doc["d"];
         if (doc.containsKey("t")) turnType = doc["t"];
         if (doc.containsKey("r")) remKm = doc["r"];
         if (doc.containsKey("s")) speedKmh = doc["s"];
         if (doc.containsKey("u")) imperialUnits = (doc["u"] == 1);
+        if (doc.containsKey("l")) speedLimitKmh = doc["l"];
         if (doc.containsKey("h")) targetHeading = doc["h"];
 
         lastPacketMs = millis();
 
         if (oldDist != stepDistMeters || oldTurn != turnType ||
-            abs(oldRem - remKm) > 0.05 || oldSpeed != speedKmh || oldUnits != imperialUnits) {
+            abs(oldRem - remKm) > 0.05 || oldSpeed != speedKmh || oldUnits != imperialUnits || oldLimit != speedLimitKmh) {
           needsHeaderFooterRedraw = true;
         }
 
@@ -244,6 +247,22 @@ void drawHeaderAndFooter() {
 
   gfx->drawCircle(180, 180, 178, GOLD_COLOR);
   gfx->drawCircle(180, 180, 177, GOLD_COLOR);
+}
+
+void drawSpeedLimitBadge() {
+  if (speedLimitKmh < 0) return;
+  int shown = imperialUnits ? (int)round(speedLimitKmh * 0.621371f) : speedLimitKmh;
+  gfx->fillCircle(307, 116, 25, 0xE8E8);
+  gfx->drawCircle(307, 116, 25, 0xF800);
+  gfx->drawCircle(307, 116, 23, 0xF800);
+  gfx->setTextColor(0x0000);
+  gfx->setTextSize(shown >= 100 ? 2 : 3);
+  String value = String(shown);
+  int16_t x1, y1;
+  uint16_t w, h;
+  gfx->getTextBounds(value, 0, 0, &x1, &y1, &w, &h);
+  gfx->setCursor(307 - (int)w / 2, 116 - (int)h / 2);
+  gfx->print(value);
 }
 
 void drawDoubleContourCanvas(Arduino_GFX *c, int x1, int y1, int x2, int y2, int halfWidth, uint16_t color) {
@@ -417,5 +436,6 @@ void loop() {
     update30FpsPhysics(dt);
     renderMapStrip(0);
     renderMapStrip(1);
+    drawSpeedLimitBadge();
   }
 }
