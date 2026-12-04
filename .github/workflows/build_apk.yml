@@ -2,7 +2,7 @@ name: Build GPXMotoNav Android APK
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, refactor/modular-main-dart ]
     paths:
       - 'lib/**'
       - 'assets/**'
