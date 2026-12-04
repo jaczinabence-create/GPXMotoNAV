@@ -105,6 +105,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
   double currentSpeedKmh = 0.0;
   int? currentSpeedLimitKmh;
   DateTime? lastSpeedLimitFetch;
+  LatLng? lastSpeedLimitPosition;
   bool isRecordingTrip = false;
   DateTime? tripStartedAt;
   LatLng? tripStartPosition;
