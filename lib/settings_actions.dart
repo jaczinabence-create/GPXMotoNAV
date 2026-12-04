@@ -3,8 +3,10 @@ part of 'main.dart';
 extension _SettingsActions on _MotoNavScreenState {
   String get _speedUnit => unitSystem == 'imperial' ? 'mph' : 'km/h';
 
-  int _formatSpeed(double speedKmh) =>
-      (unitSystem == 'imperial' ? speedKmh * 0.621371 : speedKmh).round();
+  String _formatSpeed(double speedKmh) =>
+      (unitSystem == 'imperial' ? speedKmh * 0.621371 : speedKmh)
+          .round()
+          .toString();
 
   String _formatDistance(double distanceKm) {
     if (unitSystem == 'imperial') {
