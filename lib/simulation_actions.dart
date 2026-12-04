@@ -1,0 +1,63 @@
+part of 'main.dart';
+
+extension _SimulationActions on _MotoNavScreenState {
+  void _toggleSimulation() {
+    if (routePoints.length < 2) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(t('plan_first'))),
+      );
+      return;
+    }
+
+    if (isSimulating) {
+      simTimer?.cancel();
+      setState(() => isSimulating = false);
+      return;
+    }
+
+    List<LatLng> smoothPoints = [];
+    const Distance dist = Distance();
+    for (int i = 0; i < routePoints.length - 1; i++) {
+      LatLng p1 = routePoints[i];
+      LatLng p2 = routePoints[i + 1];
+      double segDist = dist.as(LengthUnit.Meter, p1, p2);
+      int steps = max(1, (segDist / 4.0).round());
+
+      for (int s = 0; s < steps; s++) {
+        double ratio = s / steps;
+        smoothPoints.add(LatLng(
+          p1.latitude + (p2.latitude - p1.latitude) * ratio,
+          p1.longitude + (p2.longitude - p1.longitude) * ratio,
+        ));
+      }
+    }
+    smoothPoints.add(routePoints.last);
+
+    setState(() {
+      isSimulating = true;
+      simIndex = 0;
+    });
+
+    simTimer = Timer.periodic(const Duration(milliseconds: 250), (timer) {
+      if (simIndex >= smoothPoints.length - 1) {
+        timer.cancel();
+        setState(() => isSimulating = false);
+        return;
+      }
+
+      LatLng p1 = smoothPoints[simIndex];
+      LatLng p2 = smoothPoints[simIndex + 1];
+      double bearing = dist.bearing(p1, p2);
+
+      setState(() {
+        currentPos = p1;
+        currentHeading = bearing;
+        simIndex++;
+      });
+
+      _fetchNearbyRoadsIfNeeded(currentPos);
+      mapController.move(currentPos, 16.0);
+      _updateNavigationAndSend();
+    });
+  }
+}
