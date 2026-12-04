@@ -79,7 +79,7 @@ extension _LocationActions on _MotoNavScreenState {
             final raw = tags?['maxspeed']?.toString();
             final centerData = element['center'] as Map?;
             if (raw == null || centerData == null) continue;
-            final match = RegExp(r'(\\d+(?:\\.\\d+)?)').firstMatch(raw);
+            final match = RegExp(r'(\d+(?:\.\d+)?)').firstMatch(raw);
             if (match == null) continue;
             double value = double.parse(match.group(1)!);
             if (raw.toLowerCase().contains('mph')) value *= 1.609344;
