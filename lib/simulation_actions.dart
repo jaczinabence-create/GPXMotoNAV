@@ -11,7 +11,10 @@ extension _SimulationActions on _MotoNavScreenState {
 
     if (isSimulating) {
       simTimer?.cancel();
-      setState(() => isSimulating = false);
+      setState(() {
+        isSimulating = false;
+        currentSpeedKmh = 0.0;
+      });
       return;
     }
 
@@ -35,13 +38,17 @@ extension _SimulationActions on _MotoNavScreenState {
 
     setState(() {
       isSimulating = true;
+      currentSpeedKmh = 54.0;
       simIndex = 0;
     });
 
     simTimer = Timer.periodic(const Duration(milliseconds: 250), (timer) {
       if (simIndex >= smoothPoints.length - 1) {
         timer.cancel();
-        setState(() => isSimulating = false);
+        setState(() {
+          isSimulating = false;
+          currentSpeedKmh = 0.0;
+        });
         return;
       }
 
@@ -52,6 +59,7 @@ extension _SimulationActions on _MotoNavScreenState {
       setState(() {
         currentPos = p1;
         currentHeading = bearing;
+        currentSpeedKmh = 54.0;
         simIndex++;
       });
 
