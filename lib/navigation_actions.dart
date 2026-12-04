@@ -116,7 +116,7 @@ extension _NavigationActions on _MotoNavScreenState {
     }
   }
 
-      List<List<int>> _projectRouteToDisplay({
+  List<List<int>> _projectRouteToDisplay({
     required LatLng userPos,
     required double headingDeg,
     required List<LatLng> route,
