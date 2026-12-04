@@ -104,6 +104,7 @@ extension _NavigationActions on _MotoNavScreenState {
       "r": double.parse((remMeters / 1000.0).toStringAsFixed(1)),
       "s": isSimulating ? 54 : currentSpeedKmh.round(),
       "u": unitSystem == 'imperial' ? 1 : 0,
+      "l": currentSpeedLimitKmh ?? -1,
       "h": currentHeading.round(),
       "p": pts,
       "b": bgSegs,
