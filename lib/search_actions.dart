@@ -1,7 +1,7 @@
 part of 'main.dart';
 
 extension _SearchActions on _MotoNavScreenState {
-      void _onSearchChanged(String value) {
+  void _onSearchChanged(String value) {
     searchDebounce?.cancel();
     setState(() {});
     if (value.trim().length < 2) {
