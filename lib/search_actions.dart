@@ -266,7 +266,18 @@ extension _SearchActions on _MotoNavScreenState {
         }
       }
 
-      if (response == null) throw Exception(lastFailure);
+      if (response == null) {
+        final fallback = await _fetchPhotonPoiFallback(category);
+        if (fallback.isNotEmpty) {
+          if (!mounted) return;
+          setState(() {
+            suggestions = fallback;
+            isSearchingPlaces = false;
+          });
+          return;
+        }
+        throw Exception(lastFailure);
+      }
       final decoded = jsonDecode(response.body);
       if (decoded is! Map || decoded['elements'] is! List) {
         throw const FormatException('Invalid Overpass response');
@@ -299,6 +310,10 @@ extension _SearchActions on _MotoNavScreenState {
       }
 
       found.sort((a, b) => a.distanceKm.compareTo(b.distanceKm));
+      if (found.isEmpty) {
+        found.addAll(await _fetchPhotonPoiFallback(category));
+        found.sort((a, b) => a.distanceKm.compareTo(b.distanceKm));
+      }
       if (!mounted) return;
       setState(() {
         suggestions = found.take(30).toList();
@@ -324,4 +339,54 @@ extension _SearchActions on _MotoNavScreenState {
       ));
     }
   }
+  Future<List<SearchSuggestion>> _fetchPhotonPoiFallback(String category) async {
+    final osmTag = switch (category) {
+      'fuel' => 'amenity:fuel',
+      'food' => 'amenity:restaurant',
+      'shop' => 'shop:supermarket',
+      'parking' => 'amenity:parking',
+      _ => '',
+    };
+    if (osmTag.isEmpty) return [];
+    try {
+      final uri = Uri.https('photon.komoot.io', '/api/', {
+        'lat': currentPos.latitude.toString(),
+        'lon': currentPos.longitude.toString(),
+        'limit': '30',
+        'osm_tag': osmTag,
+      });
+      final response = await http.get(uri).timeout(const Duration(seconds: 12));
+      if (response.statusCode != 200) return [];
+      final data = jsonDecode(response.body);
+      final features = data is Map ? data['features'] as List? ?? [] : [];
+      const Distance distance = Distance();
+      final found = <SearchSuggestion>[];
+      for (final feature in features) {
+        if (feature is! Map) continue;
+        final geometry = feature['geometry'] as Map?;
+        final coordinates = geometry?['coordinates'] as List?;
+        if (coordinates == null || coordinates.length < 2) continue;
+        final props = Map<String, dynamic>.from(feature['properties'] ?? {});
+        final point = LatLng(
+          (coordinates[1] as num).toDouble(),
+          (coordinates[0] as num).toDouble(),
+        );
+        final name = (props['name'] ?? props['street'] ??
+            (lang == 'hu' ? 'Névtelen hely' : 'Unnamed place')).toString();
+        final city = (props['city'] ?? props['district'] ?? '').toString();
+        final km = distance.as(LengthUnit.Meter, currentPos, point) / 1000.0;
+        found.add(SearchSuggestion(
+          title: name,
+          subtitle: city.isEmpty ? category : '$category • $city',
+          location: point,
+          distanceKm: km,
+        ));
+      }
+      found.sort((a, b) => a.distanceKm.compareTo(b.distanceKm));
+      return found.take(30).toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
 }
