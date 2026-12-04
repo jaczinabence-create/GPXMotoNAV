@@ -8,6 +8,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'startup_screen.dart';
 part 'location_actions.dart';
 part 'bluetooth_actions.dart';
 part 'search_actions.dart';
@@ -19,9 +20,34 @@ const String mapboxToken =
     "pk.eyJ1IjoiamFjemluYWJlbmNlIiwiYSI6ImNteDVkY3AzYjA2b2cyeXF3eGh6cGI2MzUifQ.wkWd_7EPYqVYWwAWJCkTeQ";
 
 void main() {
-  runApp(const MaterialApp(
+  runApp(MaterialApp(
     debugShowCheckedModeBanner: false,
-    home: MotoNavScreen(),
+    theme: ThemeData.dark().copyWith(
+      scaffoldBackgroundColor: const Color(0xFF101114),
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: const Color(0xFFD4AF37),
+        brightness: Brightness.dark,
+        surface: const Color(0xFF191A1E),
+      ),
+      appBarTheme: const AppBarTheme(
+        backgroundColor: Color(0xFF090A0C),
+        foregroundColor: Colors.white,
+        elevation: 0,
+        centerTitle: false,
+      ),
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: ElevatedButton.styleFrom(
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+        ),
+      ),
+    ),
+    home: StartupScreen(
+      destinationBuilder: (_) => const MotoNavScreen(),
+    ),
   ));
 }
 
@@ -170,9 +196,9 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF121212),
+      backgroundColor: const Color(0xFF101114),
       appBar: AppBar(
-        backgroundColor: Colors.black,
+        backgroundColor: const Color(0xFF090A0C),
         title: RichText(
           text: const TextSpan(
             children: [
@@ -226,8 +252,8 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
         children: [
           Container(
             width: double.infinity,
-            color: Colors.black87,
-            padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 16),
+            color: const Color(0xFF191A1E),
+            padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 16),
             child: Text(
               bleStatus,
               style: TextStyle(
@@ -282,7 +308,15 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
                           )
                         : null,
                 filled: true,
-                fillColor: const Color(0xFF222222),
+                fillColor: const Color(0xFF1B1D22),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: const BorderSide(color: Color(0xFF34363D)),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: const BorderSide(color: Color(0xFFD4AF37), width: 1.4),
+                ),
                 contentPadding:
                     const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
                 border: OutlineInputBorder(
@@ -475,7 +509,10 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
           ),
           Container(
             padding: const EdgeInsets.all(12),
-            color: Colors.black,
+            decoration: const BoxDecoration(
+              color: Color(0xFF090A0C),
+              border: Border(top: BorderSide(color: Color(0xFF292B31))),
+            ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
