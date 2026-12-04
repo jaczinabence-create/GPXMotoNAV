@@ -189,11 +189,93 @@ extension _SearchActions on _MotoNavScreenState {
     mapController.move(currentPos, 15.0);
   }
 
-  void _triggerQuickPoiSearch(String keyword) {
-    searchController.text = keyword;
+  void _triggerQuickPoiSearch(String category) {
+    final labels = {
+      'fuel': t('poi_fuel'),
+      'food': t('poi_food'),
+      'shop': t('poi_shop'),
+      'parking': t('poi_parking'),
+    };
+    final label = labels[category] ?? category;
+    searchController.text = label;
     searchController.selection = TextSelection.fromPosition(
-      TextPosition(offset: keyword.length),
+      TextPosition(offset: label.length),
     );
-    _onSearchChanged(keyword);
+    FocusScope.of(context).unfocus();
+    _fetchNearbyPoi(category);
+  }
+
+  Future<void> _fetchNearbyPoi(String category) async {
+    final tagFilter = switch (category) {
+      'fuel' => 'node(around:5000,${currentPos.latitude},${currentPos.longitude})["amenity"="fuel"];way(around:5000,${currentPos.latitude},${currentPos.longitude})["amenity"="fuel"];',
+      'food' => 'node(around:5000,${currentPos.latitude},${currentPos.longitude})["amenity"~"restaurant|cafe|fast_food"];way(around:5000,${currentPos.latitude},${currentPos.longitude})["amenity"~"restaurant|cafe|fast_food"];',
+      'shop' => 'node(around:5000,${currentPos.latitude},${currentPos.longitude})["shop"~"supermarket|convenience|mall"];way(around:5000,${currentPos.latitude},${currentPos.longitude})["shop"~"supermarket|convenience|mall"];',
+      'parking' => 'node(around:5000,${currentPos.latitude},${currentPos.longitude})["amenity"="parking"];way(around:5000,${currentPos.latitude},${currentPos.longitude})["amenity"="parking"];',
+      _ => '',
+    };
+    if (tagFilter.isEmpty) return;
+    setState(() {
+      isSearchingPlaces = true;
+      suggestions = [];
+      isSearchFocused = true;
+    });
+    final query = '[out:json][timeout:15];($tagFilter);out center tags;';
+    final endpoints = [
+      'https://overpass-api.de/api/interpreter',
+      'https://overpass.kumi.systems/api/interpreter',
+    ];
+    try {
+      http.Response? response;
+      for (final endpoint in endpoints) {
+        try {
+          final result = await http.post(Uri.parse(endpoint),
+              headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+              body: {'data': query}).timeout(const Duration(seconds: 18));
+          if (result.statusCode == 200) {
+            response = result;
+            break;
+          }
+        } catch (_) {}
+      }
+      if (response == null) throw Exception('POI service unavailable');
+      final data = jsonDecode(response.body);
+      final elements = data['elements'] as List? ?? [];
+      const Distance distance = Distance();
+      final found = <SearchSuggestion>[];
+      for (final raw in elements) {
+        final el = Map<String, dynamic>.from(raw as Map);
+        final tags = Map<String, dynamic>.from(el['tags'] ?? {});
+        final center = el['center'] as Map?;
+        final lat = el['lat'] ?? center?['lat'];
+        final lon = el['lon'] ?? center?['lon'];
+        if (lat == null || lon == null) continue;
+        final point = LatLng((lat as num).toDouble(), (lon as num).toDouble());
+        final name = (tags['name'] ?? tags['brand'] ?? tags['operator'] ??
+            (lang == 'hu' ? 'Névtelen hely' : 'Unnamed place')).toString();
+        final type = (tags['amenity'] ?? tags['shop'] ?? category).toString().replaceAll('_', ' ');
+        final km = distance.as(LengthUnit.Meter, currentPos, point) / 1000.0;
+        found.add(SearchSuggestion(
+          title: name,
+          subtitle: '${type[0].toUpperCase()}${type.substring(1)} • ${km < 1 ? (km * 1000).round().toString() + ' m' : km.toStringAsFixed(1) + ' km'}',
+          location: point,
+          distanceKm: km,
+        ));
+      }
+      found.sort((a, b) => a.distanceKm.compareTo(b.distanceKm));
+      if (!mounted) return;
+      setState(() {
+        suggestions = found.take(30).toList();
+        isSearchingPlaces = false;
+      });
+      if (found.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(lang == 'hu' ? 'Nem találtam közeli helyet.' : 'No nearby places found.')));
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => isSearchingPlaces = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(lang == 'hu' ? 'A közeli helyek keresése most nem sikerült.' : 'Nearby search failed. Please try again.')));
+    }
   }
 }
