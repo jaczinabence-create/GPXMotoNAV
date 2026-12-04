@@ -162,6 +162,8 @@ extension _SearchActions on _MotoNavScreenState {
       simIndex = 0;
     });
 
+    await _startTripRecording();
+
     final bounds =
         LatLngBounds.fromPoints([currentPos, destLatLng, ...routePoints]);
     mapController.fitCamera(
@@ -174,6 +176,7 @@ extension _SearchActions on _MotoNavScreenState {
   }
 
   void _clearRouteAndSearch() {
+    _finishTripRecording();
     simTimer?.cancel();
     setState(() {
       isSimulating = false;
