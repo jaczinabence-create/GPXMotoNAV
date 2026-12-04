@@ -69,6 +69,30 @@ extension _TripActions on _MotoNavScreenState {
     }));
   }
 
+  Future<String> _tripLocationLabel(LatLng? point) async {
+    if (point == null) return 'GPS';
+    final fallback = '${point.latitude.toStringAsFixed(5)}, ${point.longitude.toStringAsFixed(5)}';
+    try {
+      final uri = Uri.https('photon.komoot.io', '/reverse', {
+        'lat': point.latitude.toString(),
+        'lon': point.longitude.toString(),
+      });
+      final response = await http.get(uri).timeout(const Duration(seconds: 4));
+      if (response.statusCode != 200) return fallback;
+      final data = jsonDecode(response.body);
+      final features = data['features'] as List? ?? [];
+      if (features.isEmpty) return fallback;
+      final props = features.first['properties'] as Map? ?? {};
+      final parts = [
+        props['name'], props['street'], props['city'] ?? props['town'] ?? props['village']
+      ].where((value) => value != null && value.toString().trim().isNotEmpty)
+       .map((value) => value.toString()).toSet().toList();
+      return parts.isEmpty ? fallback : parts.join(', ');
+    } catch (_) {
+      return fallback;
+    }
+  }
+
   Future<void> _finishTripRecording({String? endLabel}) async {
     if (!isRecordingTrip || tripStartedAt == null) return;
     tripSaveTimer?.cancel();
@@ -91,6 +115,8 @@ extension _TripActions on _MotoNavScreenState {
       }
     }
     final seconds = max(1, ended.difference(started).inSeconds);
+    final startLabel = await _tripLocationLabel(tripStartPosition);
+    final finishLabel = endLabel ?? await _tripLocationLabel(currentPos);
     final trip = <String, dynamic>{
       'startedAt': started.toIso8601String(),
       'endedAt': ended.toIso8601String(),
@@ -98,10 +124,8 @@ extension _TripActions on _MotoNavScreenState {
       'startLon': tripStartPosition?.longitude,
       'endLat': currentPos.latitude,
       'endLon': currentPos.longitude,
-      'startLabel': tripStartPosition == null ? 'GPS' :
-        '${tripStartPosition!.latitude.toStringAsFixed(5)}, ${tripStartPosition!.longitude.toStringAsFixed(5)}',
-      'endLabel': endLabel ?? destinationName ??
-        '${currentPos.latitude.toStringAsFixed(5)}, ${currentPos.longitude.toStringAsFixed(5)}',
+      'startLabel': startLabel,
+      'endLabel': finishLabel,
       'distanceKm': distanceMeters / 1000,
       'durationSeconds': seconds,
       'averageKmh': distanceMeters / seconds * 3.6,
@@ -110,7 +134,7 @@ extension _TripActions on _MotoNavScreenState {
     };
     final updated = [trip, ...savedTrips];
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_tripHistoryKey, jsonEncode(updated.take(100).toList()));
+    await prefs.setString(_tripHistoryKey, jsonEncode(updated.take(30).toList()));
     await prefs.remove('active_trip_v1');
     if (!mounted) return;
     setState(() {
