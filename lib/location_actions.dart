@@ -16,6 +16,7 @@ extension _LocationActions on _MotoNavScreenState {
       mapController.move(currentPos, 15.0);
       _refreshMapTheme();
       _fetchNearbyRoadsIfNeeded(currentPos);
+      _fetchSpeedLimitIfNeeded(currentPos);
     } catch (_) {}
 
     positionStream = Geolocator.getPositionStream(
@@ -30,10 +31,77 @@ extension _LocationActions on _MotoNavScreenState {
           if (pos.heading > 0) currentHeading = pos.heading;
           currentSpeedKmh = max(0.0, pos.speed * 3.6);
         });
+        _recordTripPosition(pos);
         _fetchNearbyRoadsIfNeeded(currentPos);
+        _fetchSpeedLimitIfNeeded(currentPos);
+        if (destinationPos != null && Geolocator.distanceBetween(
+            currentPos.latitude, currentPos.longitude,
+            destinationPos!.latitude, destinationPos!.longitude) < 35) {
+          _finishTripRecording(endLabel: destinationName);
+        }
         _updateNavigationAndSend();
       }
     });
+  }
+
+  Future<void> _fetchSpeedLimitIfNeeded(LatLng center) async {
+    final now = DateTime.now();
+    if (lastSpeedLimitFetch != null &&
+        now.difference(lastSpeedLimitFetch!).inSeconds < 25) {
+      return;
+    }
+    if (lastSpeedLimitFetch != null) {
+      const Distance distance = Distance();
+      if (distance.as(LengthUnit.Meter, currentPos, center) < 45) return;
+    }
+    lastSpeedLimitFetch = now;
+    final query = '[out:json][timeout:8];'
+        'way(around:45,${center.latitude},${center.longitude})'
+        '["highway"]["maxspeed"];out center tags;';
+    final endpoints = [
+      'https://overpass-api.de/api/interpreter',
+      'https://overpass.kumi.systems/api/interpreter',
+    ];
+    try {
+      for (final endpoint in endpoints) {
+        try {
+          final response = await http.post(Uri.parse(endpoint),
+            headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+            body: {'data': query}).timeout(const Duration(seconds: 7));
+          if (response.statusCode != 200) continue;
+          final data = jsonDecode(response.body);
+          final elements = data['elements'] as List? ?? [];
+          double nearest = double.infinity;
+          int? foundLimit;
+          for (final element in elements) {
+            final tags = element['tags'] as Map?;
+            final raw = tags?['maxspeed']?.toString();
+            final centerData = element['center'] as Map?;
+            if (raw == null || centerData == null) continue;
+            final match = RegExp(r'(\\d+(?:\\.\\d+)?)').firstMatch(raw);
+            if (match == null) continue;
+            double value = double.parse(match.group(1)!);
+            if (raw.toLowerCase().contains('mph')) value *= 1.609344;
+            final lat = (centerData['lat'] as num).toDouble();
+            final lon = (centerData['lon'] as num).toDouble();
+            final meters = Geolocator.distanceBetween(center.latitude, center.longitude, lat, lon);
+            if (meters < nearest) {
+              nearest = meters;
+              foundLimit = value.round();
+            }
+          }
+          if (mounted && currentSpeedLimitKmh != foundLimit) {
+            setState(() => currentSpeedLimitKmh = foundLimit);
+            _updateNavigationAndSend();
+          }
+          return;
+        } catch (_) {}
+      }
+      if (mounted && currentSpeedLimitKmh != null) {
+        setState(() => currentSpeedLimitKmh = null);
+        _updateNavigationAndSend();
+      }
+    } catch (_) {}
   }
 
   Future<void> _fetchNearbyRoadsIfNeeded(LatLng center) async {
