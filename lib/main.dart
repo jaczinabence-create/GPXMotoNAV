@@ -8,12 +8,14 @@ import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'startup_screen.dart';
 part 'location_actions.dart';
 part 'bluetooth_actions.dart';
 part 'search_actions.dart';
 part 'navigation_actions.dart';
 part 'simulation_actions.dart';
+part 'settings_actions.dart';
 
 
 const String mapboxToken =
@@ -86,8 +88,12 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
   StreamSubscription<List<ScanResult>>? scanSubscription;
   Timer? simTimer;
   Timer? searchDebounce;
+  Timer? themeTimer;
 
   String lang = 'hu';
+  String mapMode = 'auto';
+  bool isNightMap = false;
+  int selectedTab = 0;
   late String bleStatus;
   LatLng currentPos = const LatLng(47.4979, 19.0402);
   LatLng? destinationPos;
@@ -165,6 +171,8 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
       }
     });
     _initPermissionsAndLocation();
+    _loadPreferences();
+    _startThemeMonitor();
   }
 
   void _toggleLanguage() {
@@ -185,6 +193,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
   @override
   void dispose() {
     simTimer?.cancel();
+    themeTimer?.cancel();
     searchDebounce?.cancel();
     scanSubscription?.cancel();
     positionStream?.cancel();
@@ -225,17 +234,6 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
           ),
         ),
         actions: [
-          TextButton.icon(
-            onPressed: _toggleLanguage,
-            icon: const Icon(Icons.language, color: Colors.white70, size: 18),
-            label: Text(
-              lang.toUpperCase(),
-              style: const TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
           IconButton(
             icon: Icon(
               connectedDevice != null
@@ -248,7 +246,10 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
           ),
         ],
       ),
-      body: Column(
+      body: IndexedStack(
+        index: selectedTab,
+        children: [
+          Column(
         children: [
           Container(
             width: double.infinity,
@@ -332,13 +333,13 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               child: Row(
                 children: [
-                  _poiChip(Icons.local_gas_station, t('poi_fuel')),
+                  _poiChip(Icons.local_gas_station, t('poi_fuel'), 'fuel'),
                   const SizedBox(width: 6),
-                  _poiChip(Icons.restaurant, t('poi_food')),
+                  _poiChip(Icons.restaurant, t('poi_food'), 'food'),
                   const SizedBox(width: 6),
-                  _poiChip(Icons.shopping_cart, t('poi_shop')),
+                  _poiChip(Icons.shopping_cart, t('poi_shop'), 'shop'),
                   const SizedBox(width: 6),
-                  _poiChip(Icons.local_parking, t('poi_parking')),
+                  _poiChip(Icons.local_parking, t('poi_parking'), 'parking'),
                 ],
               ),
             ),
@@ -362,7 +363,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
                   children: [
                     TileLayer(
                       urlTemplate:
-                          "https://api.mapbox.com/styles/v1/mapbox/outdoors-v12/tiles/256/{z}/{x}/{y}@2x?access_token=$mapboxToken",
+                          "https://api.mapbox.com/styles/v1/mapbox/${isNightMap ? 'navigation-night-v1' : 'outdoors-v12'}/tiles/256/{z}/{x}/{y}@2x?access_token=$mapboxToken",
                       userAgentPackageName: 'com.motonav.app',
                     ),
                     if (routePoints.isNotEmpty)
@@ -598,17 +599,30 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
           ),
         ],
       ),
+          _buildSettingsPage(),
+        ],
+      ),
+      bottomNavigationBar: NavigationBar(
+        backgroundColor: const Color(0xFF10141A),
+        indicatorColor: const Color(0xFFD4AF37).withOpacity(0.18),
+        selectedIndex: selectedTab,
+        onDestinationSelected: (index) => setState(() => selectedTab = index),
+        destinations: [
+          NavigationDestination(icon: const Icon(Icons.map_outlined), selectedIcon: const Icon(Icons.map), label: lang == 'hu' ? 'Térkép' : 'Map'),
+          NavigationDestination(icon: const Icon(Icons.settings_outlined), selectedIcon: const Icon(Icons.settings), label: lang == 'hu' ? 'Beállítások' : 'Settings'),
+        ],
+      ),
     );
   }
 
-  Widget _poiChip(IconData icon, String label) {
+  Widget _poiChip(IconData icon, String label, String category) {
     return ActionChip(
       avatar: Icon(icon, size: 16, color: Color(0xFFD4AF37)),
       label: Text(label,
           style: const TextStyle(color: Colors.white, fontSize: 12)),
       backgroundColor: const Color(0xFF262626),
       side: const BorderSide(color: Colors.white12),
-      onPressed: () => _triggerQuickPoiSearch(label),
+      onPressed: () => _triggerQuickPoiSearch(category),
     );
   }
 }
