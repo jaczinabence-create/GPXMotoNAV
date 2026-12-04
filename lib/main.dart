@@ -413,7 +413,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         Text(
-                          currentSpeedKmh.round().toString().padLeft(2, '0'),
+                          _formatSpeed(currentSpeedKmh),
                           style: const TextStyle(
                             color: Color(0xFFD7DCE2),
                             fontSize: 28,
@@ -422,9 +422,9 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
                           ),
                         ),
                         const SizedBox(width: 5),
-                        const Padding(
-                          padding: EdgeInsets.only(bottom: 3),
-                          child: Text('km/h', style: TextStyle(
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 3),
+                          child: Text(_speedUnit, style: const TextStyle(
                             color: Color(0xFFD4AF37),
                             fontSize: 10,
                             fontWeight: FontWeight.w800,
@@ -507,9 +507,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
                                   borderRadius: BorderRadius.circular(8),
                                 ),
                                 child: Text(
-                                  item.distanceKm < 1.0
-                                      ? "${(item.distanceKm * 1000).round()} m"
-                                      : "${item.distanceKm.toStringAsFixed(1)} km",
+                                  _formatDistance(item.distanceKm),
                                   style: const TextStyle(
                                       color: Color(0xFF8DE0B5),
                                       fontSize: 12,
@@ -555,7 +553,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
                           ),
                           const SizedBox(width: 8),
                           Text(
-                            "${totalRemainingKm.toStringAsFixed(1)} km • $totalEtaMin ${t('min')}",
+                            "${_formatDistance(totalRemainingKm)} • $totalEtaMin ${t('min')}",
                             style: const TextStyle(
                                 color: Color(0xFF8DE0B5),
                                 fontWeight: FontWeight.bold),
