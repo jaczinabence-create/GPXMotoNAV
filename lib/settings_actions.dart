@@ -1,12 +1,32 @@
 part of 'main.dart';
 
 extension _SettingsActions on _MotoNavScreenState {
+  String unitSystem = 'metric';
+
+  String get _speedUnit => unitSystem == 'imperial' ? 'mph' : 'km/h';
+
+  int _formatSpeed(double speedKmh) =>
+      (unitSystem == 'imperial' ? speedKmh * 0.621371 : speedKmh).round();
+
+  String _formatDistance(double distanceKm) {
+    if (unitSystem == 'imperial') {
+      final miles = distanceKm * 0.621371;
+      return miles < 0.1
+          ? '${(distanceKm * 1000 * 3.28084).round()} ft'
+          : '${miles.toStringAsFixed(1)} mi';
+    }
+    return distanceKm < 1.0
+        ? '${(distanceKm * 1000).round()} m'
+        : '${distanceKm.toStringAsFixed(1)} km';
+  }
+
   Future<void> _loadPreferences() async {
     final prefs = await SharedPreferences.getInstance();
     if (!mounted) return;
     setState(() {
       lang = prefs.getString('language') ?? 'hu';
       mapMode = prefs.getString('map_mode') ?? 'auto';
+      unitSystem = prefs.getString('unit_system') ?? 'metric';
     });
     _refreshMapTheme();
   }
@@ -20,6 +40,13 @@ extension _SettingsActions on _MotoNavScreenState {
     });
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('language', value);
+    _updateNavigationAndSend();
+  }
+
+  Future<void> _setUnitSystem(String value) async {
+    setState(() => unitSystem = value);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('unit_system', value);
     _updateNavigationAndSend();
   }
 
@@ -123,6 +150,37 @@ extension _SettingsActions on _MotoNavScreenState {
                   value: 'en', groupValue: lang, activeColor: const Color(0xFFD4AF37),
                   contentPadding: EdgeInsets.zero, title: const Text('English'),
                   onChanged: (v) { if (v != null) _setLanguage(v); }),
+              ]),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Card(
+            color: const Color(0xFF171C23),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16),
+                side: const BorderSide(color: Color(0xFF343B45))),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  const Icon(Icons.speed, color: Color(0xFFD4AF37)),
+                  const SizedBox(width: 10),
+                  Text(isHu ? 'Mértékegységek' : 'Units',
+                      style: const TextStyle(color: Colors.white, fontSize: 17,
+                          fontWeight: FontWeight.bold)),
+                ]),
+                const SizedBox(height: 8),
+                RadioListTile<String>(
+                  value: 'metric', groupValue: unitSystem,
+                  activeColor: const Color(0xFFD4AF37),
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Metric  •  km / km/h'),
+                  onChanged: (v) { if (v != null) _setUnitSystem(v); }),
+                RadioListTile<String>(
+                  value: 'imperial', groupValue: unitSystem,
+                  activeColor: const Color(0xFFD4AF37),
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Imperial  •  mi / mph'),
+                  onChanged: (v) { if (v != null) _setUnitSystem(v); }),
               ]),
             ),
           ),
