@@ -1,7 +1,8 @@
 part of 'main.dart';
 
+const String _tripHistoryKey = 'saved_trips_v1';
+
 extension _TripActions on _MotoNavScreenState {
-  static const String _tripHistoryKey = 'saved_trips_v1';
 
   Future<void> _loadTripHistory() async {
     final prefs = await SharedPreferences.getInstance();
