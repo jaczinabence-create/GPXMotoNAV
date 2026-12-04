@@ -1,0 +1,193 @@
+part of 'main.dart';
+
+extension _TripActions on _MotoNavScreenState {
+  static const String _tripHistoryKey = 'saved_trips_v1';
+
+  Future<void> _loadTripHistory() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_tripHistoryKey);
+    if (raw == null || !mounted) return;
+    try {
+      final decoded = jsonDecode(raw) as List;
+      setState(() {
+        savedTrips = decoded
+            .whereType<Map>()
+            .map((item) => Map<String, dynamic>.from(item))
+            .toList();
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _startTripRecording() async {
+    if (isRecordingTrip) await _finishTripRecording();
+    final now = DateTime.now();
+    setState(() {
+      isRecordingTrip = true;
+      tripStartedAt = now;
+      tripStartPosition = currentPos;
+      activeTripPoints = [
+        {'lat': currentPos.latitude, 'lon': currentPos.longitude, 'time': now.toIso8601String()}
+      ];
+    });
+    tripSaveTimer?.cancel();
+    tripSaveTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+      _persistActiveTrip();
+    });
+    await _persistActiveTrip();
+  }
+
+  void _recordTripPosition(Position position) {
+    if (!isRecordingTrip) return;
+    final point = LatLng(position.latitude, position.longitude);
+    if (activeTripPoints.isNotEmpty) {
+      final last = activeTripPoints.last;
+      final meters = Geolocator.distanceBetween(
+        (last['lat'] as num).toDouble(), (last['lon'] as num).toDouble(),
+        point.latitude, point.longitude,
+      );
+      if (meters < 8) return;
+    }
+    activeTripPoints.add({
+      'lat': point.latitude,
+      'lon': point.longitude,
+      'time': DateTime.now().toIso8601String(),
+      'speedKmh': max(0.0, position.speed * 3.6),
+    });
+    if (activeTripPoints.length % 5 == 0) _persistActiveTrip();
+  }
+
+  Future<void> _persistActiveTrip() async {
+    if (!isRecordingTrip || tripStartedAt == null) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('active_trip_v1', jsonEncode({
+      'startedAt': tripStartedAt!.toIso8601String(),
+      'startLat': tripStartPosition?.latitude,
+      'startLon': tripStartPosition?.longitude,
+      'destination': destinationName,
+      'points': activeTripPoints,
+    }));
+  }
+
+  Future<void> _finishTripRecording({String? endLabel}) async {
+    if (!isRecordingTrip || tripStartedAt == null) return;
+    tripSaveTimer?.cancel();
+    final points = List<Map<String, dynamic>>.from(activeTripPoints);
+    if (points.isEmpty) return;
+    final started = tripStartedAt!;
+    final ended = DateTime.now();
+    double distanceMeters = 0;
+    double maxSpeed = 0;
+    for (int i = 0; i < points.length; i++) {
+      final speed = (points[i]['speedKmh'] as num?)?.toDouble() ?? 0;
+      if (speed > maxSpeed) maxSpeed = speed;
+      if (i > 0) {
+        distanceMeters += Geolocator.distanceBetween(
+          (points[i - 1]['lat'] as num).toDouble(),
+          (points[i - 1]['lon'] as num).toDouble(),
+          (points[i]['lat'] as num).toDouble(),
+          (points[i]['lon'] as num).toDouble(),
+        );
+      }
+    }
+    final seconds = max(1, ended.difference(started).inSeconds);
+    final trip = <String, dynamic>{
+      'startedAt': started.toIso8601String(),
+      'endedAt': ended.toIso8601String(),
+      'startLat': tripStartPosition?.latitude,
+      'startLon': tripStartPosition?.longitude,
+      'endLat': currentPos.latitude,
+      'endLon': currentPos.longitude,
+      'startLabel': tripStartPosition == null ? 'GPS' :
+        '${tripStartPosition!.latitude.toStringAsFixed(5)}, ${tripStartPosition!.longitude.toStringAsFixed(5)}',
+      'endLabel': endLabel ?? destinationName ??
+        '${currentPos.latitude.toStringAsFixed(5)}, ${currentPos.longitude.toStringAsFixed(5)}',
+      'distanceKm': distanceMeters / 1000,
+      'durationSeconds': seconds,
+      'averageKmh': distanceMeters / seconds * 3.6,
+      'maxSpeedKmh': maxSpeed,
+      'points': points,
+    };
+    final updated = [trip, ...savedTrips];
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_tripHistoryKey, jsonEncode(updated.take(100).toList()));
+    await prefs.remove('active_trip_v1');
+    if (!mounted) return;
+    setState(() {
+      savedTrips = updated.take(100).toList();
+      isRecordingTrip = false;
+      tripStartedAt = null;
+      tripStartPosition = null;
+      activeTripPoints = [];
+    });
+  }
+
+  Widget _buildTripHistoryPage() {
+    final isHu = lang == 'hu';
+    return SafeArea(
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 18, 18, 10),
+            child: Row(children: [
+              const Icon(Icons.route, color: Color(0xFFD4AF37), size: 26),
+              const SizedBox(width: 10),
+              Expanded(child: Text(isHu ? 'Megtett utak' : 'Recorded trips',
+                style: const TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.bold))),
+              if (isRecordingTrip)
+                const Chip(avatar: Icon(Icons.fiber_manual_record, color: Colors.red, size: 13),
+                  label: Text('REC'), backgroundColor: Color(0xFF302126)),
+            ]),
+          ),
+          Expanded(
+            child: savedTrips.isEmpty
+              ? Center(child: Text(isHu ? 'Még nincs elmentett út. Indíts egy navigációt, és automatikusan rögzítjük.' :
+                  'No saved trips yet. Start navigation and recording begins automatically.',
+                  textAlign: TextAlign.center, style: const TextStyle(color: Colors.white60)))
+              : ListView.builder(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+                  itemCount: savedTrips.length,
+                  itemBuilder: (context, index) {
+                    final trip = savedTrips[index];
+                    final start = DateTime.tryParse(trip['startedAt']?.toString() ?? '');
+                    final end = DateTime.tryParse(trip['endedAt']?.toString() ?? '');
+                    final km = (trip['distanceKm'] as num?)?.toDouble() ?? 0;
+                    final duration = (trip['durationSeconds'] as num?)?.toInt() ?? 0;
+                    final distText = _formatDistance(km);
+                    final avg = (trip['averageKmh'] as num?)?.toDouble() ?? 0;
+                    return Card(
+                      color: const Color(0xFF171C23),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14),
+                        side: const BorderSide(color: Color(0xFF343B45))),
+                      child: ListTile(
+                        leading: const CircleAvatar(backgroundColor: Color(0xFF29251A),
+                          child: Icon(Icons.motorcycle, color: Color(0xFFD4AF37))),
+                        title: Text('${trip['startLabel'] ?? 'Start'} → ${trip['endLabel'] ?? 'Finish'}',
+                          maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                        subtitle: Text(
+                          '${start == null ? '—' : start.toLocal().toString().substring(0, 16)}'
+                          '  •  ${end == null ? '—' : end.toLocal().toString().substring(11, 16)}\n'
+                          '$distText  •  ${(duration / 60).round()} min  •  ${_formatSpeed(avg)} $_speedUnit',
+                          style: const TextStyle(color: Colors.white60, height: 1.5)),
+                        isThreeLine: true,
+                        trailing: const Icon(Icons.chevron_right, color: Color(0xFFD4AF37)),
+                        onTap: () {
+                          final raw = trip['points'] as List? ?? [];
+                          final pts = raw.whereType<Map>().map((p) => LatLng(
+                            (p['lat'] as num).toDouble(), (p['lon'] as num).toDouble())).toList();
+                          if (pts.length < 2) return;
+                          setState(() { routePoints = pts; selectedTab = 0; });
+                          mapController.fitCamera(CameraFit.bounds(
+                            bounds: LatLngBounds.fromPoints(pts),
+                            padding: const EdgeInsets.all(50)));
+                        },
+                      ),
+                    );
+                  },
+                ),
+          ),
+        ],
+      ),
+    );
+  }
+}
