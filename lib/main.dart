@@ -362,6 +362,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
                   ),
                   children: [
                     TileLayer(
+                      key: ValueKey(isNightMap),
                       urlTemplate:
                           "https://api.mapbox.com/styles/v1/mapbox/${isNightMap ? 'navigation-night-v1' : 'outdoors-v12'}/tiles/256/{z}/{x}/{y}@2x?access_token=$mapboxToken",
                       userAgentPackageName: 'com.motonav.app',
