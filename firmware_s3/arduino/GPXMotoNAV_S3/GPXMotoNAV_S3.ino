@@ -134,8 +134,12 @@ static void drawNavigation() {
   gfx->setTextSize(1); gfx->setTextColor(GOLD); gfx->setCursor(34,119);
   gfx->print(nav.imperial ? (longDistance ? "mi" : "ft") : (longDistance ? "km" : "metres"));
 
-  gfx->fillRoundRect(320,58,126,76,14,PANEL); turnArrow(nav.turnType,383,91);
-  gfx->setTextSize(1); gfx->setTextColor(MUTED); gfx->setCursor(351,119); gfx->print("MANOEUVRE");
+  gfx->fillRoundRect(320,58,126,76,14,PANEL); turnArrow(nav.turnType,383,88);
+  gfx->setTextSize(1); gfx->setTextColor(GOLD); gfx->setCursor(355,119);
+  if(nav.imperial && nav.distanceM < 1609) gfx->printf("%d ft",(int)round(nav.distanceM*3.28084f));
+  else if(nav.imperial) gfx->printf("%.1f mi",nav.distanceM/1609.344f);
+  else if(nav.distanceM >= 1000) gfx->printf("%.1f km",nav.distanceM/1000.0f);
+  else gfx->printf("%d m",nav.distanceM);
 
   gfx->fillRoundRect(54,350,154,60,14,PANEL);
   gfx->setTextSize(1); gfx->setTextColor(MUTED); gfx->setCursor(70,361); gfx->print("SPEED");
