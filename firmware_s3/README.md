@@ -1,40 +1,33 @@
-# GPXMotoNAV — ESP32-S3 AMOLED firmware
+# GPXMotoNAV S3 firmware
 
-This directory is the next-generation firmware target for the **Waveshare ESP32-S3-Touch-AMOLED-1.75-B** (SKU 31262).
+Target: Waveshare ESP32-S3-Touch-AMOLED-1.75-B (SKU 31262).
 
-It is intentionally independent from the legacy WROOM firmware in `esp32/`. The WROOM sketch remains untouched.
+## Build and flash
 
-## Hardware target
+The GitHub Actions workflow in .github/workflows/build_s3.yml compiles this sketch using the official Waveshare board libraries and Arduino-ESP32 3.3.10. A successful run publishes the GPXMotoNAV-S3-firmware artifact.
 
-- ESP32-S3R8, dual-core LX7, 8 MB PSRAM, 16 MB flash
-- 466×466 CO5300 QSPI AMOLED
-- CST9217 capacitive touch
-- QMI8658 6-axis IMU
-- PCF85063 RTC, AXP2101 PMIC, microSD
-- BLE connection to the Android app; the phone remains the navigation/GPS source
+The merged image is intended to be flashed at offset 0x0 with esptool. Split images are also included for diagnosis. Do not mix files from different workflow runs.
 
-The **-B** SKU is the enclosure version, not the GNSS version. This firmware must not expect an onboard GNSS receiver.
+## First-test features
 
-## UI pages
+- CO5300 466x466 AMOLED initialisation and GPX black/gold interface.
+- CST9217 touch input for switching Navigation / Telemetry / Calibration pages.
+- QMI8658 accelerometer and gyroscope sampling.
+- On-device stationary calibration with 200 samples and Preferences persistence.
+- BLE GATT service/characteristic compatible with the existing Android app UUIDs.
+- Legacy compact JSON payload parsing: d, t, r, s, u, l, h, p, b.
+- Projected road and route line rendering in a circular map field.
 
-1. **Navigation** — unobstructed forward-looking map; remaining route distance on the left; next manoeuvre arrow and distance on the right; speed and speed limit at the bottom.
-2. **Telemetry** — lean angle, acceleration, angular-rate diagnostics and speed. Sensor-derived values are informational, not a traction or safety limit.
-3. **Calibration** — on-device IMU calibration with stationary/upright guidance, stability check, progress, result and retry.
+## Hardware validation required
 
-Trip history and general preferences remain in the phone app. Calibration is deliberately available on the device.
+This is a hardware bring-up candidate, not yet a validated road-use instrument. Verify screen rotation, touch mirroring, sensor axes, lean-angle sign, BLE packet delivery and long-run stability on the actual board. Calibrate only after mounting the display in its final orientation, with the motorcycle stationary and upright on level ground.
 
-## Architecture rules
+Lean telemetry is experimental information only, not a traction, cornering or safety limit. Do not configure or calibrate the device while riding.
 
-- Keep hardware drivers behind interfaces; UI and navigation state must not depend on GPIO details.
-- Use the ESP32-S3's PSRAM for display buffers and map rendering where supported.
-- Keep BLE packet parsing separate from rendering.
-- Never block the UI loop while waiting for BLE, SD, touch or IMU operations.
-- Calibration must reject movement and unstable readings; do not silently accept a bad zero.
-- No GPS dependency on the display unit. The phone supplies position and route data.
+## Toolchain
 
-## Board references
-
-Use the official Waveshare repository and its bundled examples as the source of truth for display, touch, IMU, PMIC and SD initialization:
-https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.75
-
-The board's official validated Arduino core is newer than the legacy WROOM workflow. The S3 build pipeline will be added only after choosing and pinning the matching board support package and library versions; do not reuse the old WROOM pin map or compile settings.
+- Arduino-ESP32 3.3.10
+- 16 MB flash
+- app3M_fat9M_16MB partition scheme
+- Official Waveshare bundled libraries, checked out by CI
+- ArduinoJson 7.4.2
