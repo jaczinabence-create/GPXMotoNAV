@@ -1,0 +1,55 @@
+name: Build GPXMotoNAV S3 firmware
+
+on:
+  push:
+    paths:
+      - 'firmware_s3/**'
+      - '.github/workflows/build_s3.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout GPXMotoNAV
+        uses: actions/checkout@v4
+      - name: Checkout official Waveshare board libraries
+        uses: actions/checkout@v4
+        with:
+          repository: waveshareteam/ESP32-S3-Touch-AMOLED-1.75
+          path: waveshare-board
+      - name: Setup Arduino CLI
+        uses: arduino/setup-arduino-cli@v2
+      - name: Install ESP32 Arduino core
+        run: |
+          arduino-cli core update-index --additional-urls https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
+          arduino-cli core install esp32:esp32@3.3.10 --additional-urls https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
+      - name: Install ArduinoJson
+        run: arduino-cli lib install "ArduinoJson@7.4.2"
+      - name: Compile firmware
+        run: |
+          mkdir -p build
+          arduino-cli compile \
+            --fqbn "esp32:esp32:esp32s3:FlashSize=16M,PartitionScheme=app3M_fat9M_16MB" \
+            --libraries waveshare-board/examples/arduino/libraries \
+            --output-dir build \
+            firmware_s3/arduino/GPXMotoNAV_S3
+      - name: Merge flash image
+        run: |
+          ESPTOOL_BIN=$(find ~/.arduino15/packages/esp32/tools/esptool_py -name esptool -type f | sort -V | tail -n 1)
+          "$ESPTOOL_BIN" --chip esp32s3 merge_bin -o build/GPXMotoNAV_S3_merged.bin --flash_mode dio --flash_size 16MB \
+            0x0 build/GPXMotoNAV_S3.bootloader.bin \
+            0x8000 build/GPXMotoNAV_S3.partitions.bin \
+            0x10000 build/GPXMotoNAV_S3.bin
+      - name: Upload flashable firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: GPXMotoNAV-S3-firmware
+          path: |
+            build/GPXMotoNAV_S3_merged.bin
+            build/GPXMotoNAV_S3.bin
+            build/GPXMotoNAV_S3.bootloader.bin
+            build/GPXMotoNAV_S3.partitions.bin
