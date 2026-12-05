@@ -127,16 +127,20 @@ static void drawNavigation() {
 
   gfx->fillRoundRect(20,58,126,76,14,PANEL);
   gfx->setTextColor(MUTED); gfx->setTextSize(1); gfx->setCursor(34,70); gfx->print("NEXT IN");
-  char d[18]; if(nav.distanceM>=1000) snprintf(d,sizeof(d),"%.1f",nav.distanceM/1000.0f); else snprintf(d,sizeof(d),"%d",nav.distanceM);
+  char d[18]; const bool longDistance = nav.imperial ? nav.distanceM >= 1609 : nav.distanceM >= 1000;
+  if(nav.imperial) { if(longDistance) snprintf(d,sizeof(d),"%.1f",nav.distanceM/1609.344f); else snprintf(d,sizeof(d),"%d",(int)round(nav.distanceM*3.28084f)); }
+  else { if(longDistance) snprintf(d,sizeof(d),"%.1f",nav.distanceM/1000.0f); else snprintf(d,sizeof(d),"%d",nav.distanceM); }
   gfx->setTextColor(WHITE); gfx->setTextSize(3); gfx->setCursor(34,88); gfx->print(d);
-  gfx->setTextSize(1); gfx->setTextColor(GOLD); gfx->setCursor(34,119); gfx->print(nav.distanceM>=1000?"km":"metres");
+  gfx->setTextSize(1); gfx->setTextColor(GOLD); gfx->setCursor(34,119);
+  gfx->print(nav.imperial ? (longDistance ? "mi" : "ft") : (longDistance ? "km" : "metres"));
 
   gfx->fillRoundRect(320,58,126,76,14,PANEL); turnArrow(nav.turnType,383,91);
   gfx->setTextSize(1); gfx->setTextColor(MUTED); gfx->setCursor(351,119); gfx->print("MANOEUVRE");
 
   gfx->fillRoundRect(54,350,154,60,14,PANEL);
   gfx->setTextSize(1); gfx->setTextColor(MUTED); gfx->setCursor(70,361); gfx->print("SPEED");
-  gfx->setTextSize(3); gfx->setTextColor(WHITE); gfx->setCursor(70,377); gfx->print(nav.speedKmh);
+  gfx->setTextSize(3); gfx->setTextColor(WHITE); gfx->setCursor(70,377);
+  gfx->print(nav.imperial ? (int)round(nav.speedKmh*0.621371f) : nav.speedKmh);
   gfx->setTextSize(1); gfx->setTextColor(GOLD); gfx->setCursor(155,390); gfx->print(nav.imperial?"mph":"km/h");
 
   gfx->fillRoundRect(258,350,154,60,14,PANEL);
@@ -251,7 +255,7 @@ static void handleTouch() {
   if(currentPage==PAGE_CALIBRATION && !calibrationRunning && py>160 && py<330) startCalibration();
 }
 static void initBluetooth() {
-  BLEDevice::init(DEVICE_NAME); BLEServer *server=BLEDevice::createServer(); server->setCallbacks(new ServerCallbacks());
+  BLEDevice::init(DEVICE_NAME); BLEDevice::setMTU(512); BLEServer *server=BLEDevice::createServer(); server->setCallbacks(new ServerCallbacks());
   BLEService *service=server->createService(SERVICE_UUID);
   navCharacteristic=service->createCharacteristic(CHARACTERISTIC_UUID,BLECharacteristic::PROPERTY_WRITE|BLECharacteristic::PROPERTY_WRITE_NR|BLECharacteristic::PROPERTY_READ|BLECharacteristic::PROPERTY_NOTIFY);
   navCharacteristic->setCallbacks(new CharacteristicCallbacks()); navCharacteristic->addDescriptor(new BLE2902()); service->start();
