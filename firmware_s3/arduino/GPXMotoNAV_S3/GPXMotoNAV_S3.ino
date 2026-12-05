@@ -1,4 +1,6 @@
 #include <Arduino.h>
+#include <string>
+#include <cstring>
 #include <Wire.h>
 #include <Preferences.h>
 #include <ArduinoJson.h>
