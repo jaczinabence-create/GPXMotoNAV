@@ -71,12 +71,12 @@ class ServerCallbacks : public BLEServerCallbacks {
 };
 class CharacteristicCallbacks : public BLECharacteristicCallbacks {
   void onWrite(BLECharacteristic *characteristic) override {
-    std::string value = characteristic->getValue();
-    if (value.empty()) return;
+    String value = characteristic->getValue();
+    if (value.length() == 0) return;
     portENTER_CRITICAL(&packetMux);
-    size_t n = value.size();
+    size_t n = value.length();
     if (n >= sizeof(pendingPacket)) n = sizeof(pendingPacket) - 1;
-    memcpy(pendingPacket, value.data(), n);
+    memcpy(pendingPacket, value.c_str(), n);
     pendingPacket[n] = '\0';
     packetPending = true;
     portEXIT_CRITICAL(&packetMux);
