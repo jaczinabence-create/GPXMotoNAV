@@ -53,7 +53,8 @@ struct ImuState {
 
 volatile bool touchIRQ = false;
 portMUX_TYPE packetMux = portMUX_INITIALIZER_UNLOCKED;
-String pendingPacket;
+char pendingPacket[1024] = {0};
+bool packetPending = false;
 bool bleConnected = false;
 bool calibrationRunning = false, calibrationValid = false, calibrationUnstable = false;
 uint16_t calibrationSamples = 0;
@@ -68,10 +69,14 @@ class ServerCallbacks : public BLEServerCallbacks {
 };
 class CharacteristicCallbacks : public BLECharacteristicCallbacks {
   void onWrite(BLECharacteristic *characteristic) override {
-    String value = characteristic->getValue();
-    if (!value.length()) return;
+    std::string value = characteristic->getValue();
+    if (value.empty()) return;
     portENTER_CRITICAL(&packetMux);
-    pendingPacket = value;
+    size_t n = value.size();
+    if (n >= sizeof(pendingPacket)) n = sizeof(pendingPacket) - 1;
+    memcpy(pendingPacket, value.data(), n);
+    pendingPacket[n] = '\0';
+    packetPending = true;
     portEXIT_CRITICAL(&packetMux);
   }
 };
@@ -230,10 +235,11 @@ static void parsePacket(const String &packet) {
   nav.received=true; nav.lastPacketMs=millis();
 }
 static void processPacket() {
-  String packet; portENTER_CRITICAL(&packetMux);
-  if(pendingPacket.length()) { packet=pendingPacket; pendingPacket=""; }
+  char localPacket[1024] = {0};
+  portENTER_CRITICAL(&packetMux);
+  if(packetPending) { memcpy(localPacket, pendingPacket, sizeof(localPacket)); pendingPacket[0] = '\0'; packetPending = false; }
   portEXIT_CRITICAL(&packetMux);
-  if(packet.length()) { parsePacket(packet); if(currentPage==PAGE_NAV) renderPage(); }
+  if(localPacket[0]) { parsePacket(String(localPacket)); if(currentPage==PAGE_NAV) renderPage(); }
 }
 static void handleTouch() {
   if(!touchIRQ || millis()-lastTouchMs<250) return; touchIRQ=false; lastTouchMs=millis();
