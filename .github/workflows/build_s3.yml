@@ -41,15 +41,15 @@ jobs:
         run: |
           ESPTOOL_BIN=$(find ~/.arduino15/packages/esp32/tools/esptool_py -name esptool -type f | sort -V | tail -n 1)
           "$ESPTOOL_BIN" --chip esp32s3 merge_bin -o build/GPXMotoNAV_S3_merged.bin --flash_mode dio --flash_size 16MB \
-            0x0 build/GPXMotoNAV_S3.bootloader.bin \
-            0x8000 build/GPXMotoNAV_S3.partitions.bin \
-            0x10000 build/GPXMotoNAV_S3.bin
+            0x0 build/GPXMotoNAV_S3.ino.bootloader.bin \
+            0x8000 build/GPXMotoNAV_S3.ino.partitions.bin \
+            0x10000 build/GPXMotoNAV_S3.ino.bin
       - name: Upload flashable firmware
         uses: actions/upload-artifact@v4
         with:
           name: GPXMotoNAV-S3-firmware
           path: |
             build/GPXMotoNAV_S3_merged.bin
-            build/GPXMotoNAV_S3.bin
-            build/GPXMotoNAV_S3.bootloader.bin
-            build/GPXMotoNAV_S3.partitions.bin
+            build/GPXMotoNAV_S3.ino.bin
+            build/GPXMotoNAV_S3.ino.bootloader.bin
+            build/GPXMotoNAV_S3.ino.partitions.bin
