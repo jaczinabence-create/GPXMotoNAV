@@ -1,0 +1,183 @@
+part of 'main.dart';
+
+extension _TelemetryActions on _MotoNavScreenState {
+  void _updateGpsTelemetry(Position position) {
+    final now = DateTime.now();
+    final speed = max(0.0, position.speed * 3.6);
+    if (previousGpsSpeedKmh != null && previousGpsSampleAt != null) {
+      final seconds = now.difference(previousGpsSampleAt!).inMilliseconds / 1000.0;
+      if (seconds >= 0.5 && seconds <= 5.0) {
+        final acceleration = (speed - previousGpsSpeedKmh!) / 3.6 / seconds;
+        currentLongitudinalAccel = acceleration;
+        if (acceleration > maxAcceleration) maxAcceleration = acceleration;
+        if (acceleration < 0 && acceleration.abs() > maxDeceleration) {
+          maxDeceleration = acceleration.abs();
+        }
+      }
+    }
+    previousGpsSpeedKmh = speed;
+    previousGpsSampleAt = now;
+    if (speed > maxRecordedSpeedKmh) maxRecordedSpeedKmh = speed;
+    _checkSpeedLimitAlert(speed);
+  }
+
+  void _checkSpeedLimitAlert(double speedKmh) {
+    if (!speedLimitAlertEnabled || currentSpeedLimitKmh == null) return;
+    if (speedKmh < currentSpeedLimitKmh! + 5) return;
+    final now = DateTime.now();
+    if (lastSpeedAlertAt != null &&
+        now.difference(lastSpeedAlertAt!).inSeconds < 30) return;
+    lastSpeedAlertAt = now;
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        duration: const Duration(seconds: 4),
+        backgroundColor: const Color(0xFF7A2929),
+        content: Text(lang == 'hu'
+          ? 'Sebességhatár túllépve • ${speed.round()} / ${currentSpeedLimitKmh} km/h'
+          : 'Speed limit exceeded • ${speed.round()} / ${currentSpeedLimitKmh} km/h'),
+      ));
+  }
+
+  Widget _telemetryValue(String label, String value, String unit, IconData icon) {
+    return Card(
+      color: racingPanel,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(icon, color: const Color(0xFFD4AF37), size: 20),
+          const SizedBox(height: 10),
+          Text(value, style: const TextStyle(
+            color: Colors.white, fontSize: 25, fontWeight: FontWeight.w800)),
+          Text(unit, style: const TextStyle(color: Colors.white54, fontSize: 11)),
+          const SizedBox(height: 5),
+          Text(label, style: const TextStyle(
+            color: Color(0xFFD4AF37), fontSize: 11, fontWeight: FontWeight.w700)),
+        ]),
+      ),
+    );
+  }
+
+  Widget _buildTelemetryPage() {
+    final isHu = lang == 'hu';
+    final speedUnit = unitSystem == 'imperial' ? 'mph' : 'km/h';
+    final speed = unitSystem == 'imperial'
+        ? currentSpeedKmh * 0.621371 : currentSpeedKmh;
+    final accel = unitSystem == 'imperial'
+        ? currentLongitudinalAccel * 3.28084 : currentLongitudinalAccel;
+    final maxAccel = unitSystem == 'imperial'
+        ? maxAcceleration * 3.28084 : maxAcceleration;
+    final maxBrake = unitSystem == 'imperial'
+        ? maxDeceleration * 3.28084 : maxDeceleration;
+    final distanceKm = activeTripPoints.length > 1
+      ? _telemetryDistanceKm(activeTripPoints) : 0.0;
+    return SafeArea(
+      child: ListView(
+        padding: const EdgeInsets.all(18),
+        children: [
+          RacingPageHeader(
+            eyebrow: 'GPX / RIDE DATA',
+            title: isHu ? 'Telemetria' : 'Telemetry',
+            subtitle: isHu ? 'Élő menetadatok és teljesítmény' : 'Live ride data and performance',
+            horizontalPadding: 0,
+          ),
+          Row(children: [
+            Icon(Icons.gps_fixed, size: 15,
+              color: currentSpeedKmh >= 0 ? const Color(0xFF8DE0B5) : Colors.white38),
+            const SizedBox(width: 7),
+            Text(isHu ? 'GPS ADATOK AKTÍVAK' : 'GPS DATA ACTIVE',
+              style: const TextStyle(color: Color(0xFF8DE0B5),
+                fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 1.1)),
+            const Spacer(),
+            if (isRecordingTrip)
+              const Chip(
+                avatar: Icon(Icons.fiber_manual_record, color: Colors.red, size: 12),
+                label: Text('REC', style: TextStyle(fontSize: 10)),
+                backgroundColor: Color(0xFF302126),
+              ),
+          ]),
+          GridView.count(
+            crossAxisCount: 2,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            childAspectRatio: 1.35,
+            children: [
+              _telemetryValue(isHu ? 'Sebesség' : 'Speed', speed.toStringAsFixed(0), speedUnit, Icons.speed),
+              _telemetryValue(isHu ? 'Irány' : 'Heading', currentHeading.round().toString(), '°', Icons.explore),
+              _telemetryValue(isHu ? 'Pillanatnyi gyorsulás' : 'Current acceleration', accel.toStringAsFixed(2), unitSystem == 'imperial' ? 'ft/s²' : 'm/s²', Icons.trending_up),
+              _telemetryValue(isHu ? 'Sebességhatár' : 'Speed limit', currentSpeedLimitKmh == null ? '—' : (unitSystem == 'imperial' ? (currentSpeedLimitKmh! * 0.621371).round() : currentSpeedLimitKmh!).toString(), speedUnit, Icons.signpost),
+              _telemetryValue(isHu ? 'Max. gyorsulás' : 'Max acceleration', maxAccel.toStringAsFixed(2), unitSystem == 'imperial' ? 'ft/s²' : 'm/s²', Icons.north_east),
+              _telemetryValue(isHu ? 'Max. lassulás' : 'Max deceleration', maxBrake.toStringAsFixed(2), unitSystem == 'imperial' ? 'ft/s²' : 'm/s²', Icons.south_east),
+            ],
+          ),
+          Card(
+            color: racingPanel,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(isHu ? 'MENETRÖGZÍTÉS' : 'RIDE RECORDING',
+                  style: const TextStyle(color: Color(0xFFD4AF37), fontWeight: FontWeight.w800, letterSpacing: 1)),
+                const SizedBox(height: 12),
+                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                  Text(isHu ? 'Rögzített pontok' : 'Recorded points', style: const TextStyle(color: Colors.white60)),
+                  Text('${activeTripPoints.length}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                ]),
+                const SizedBox(height: 8),
+                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                  Text(isHu ? 'Rögzített út' : 'Recorded distance', style: const TextStyle(color: Colors.white60)),
+                  Text(_formatDistance(distanceKm), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                ]),
+                const SizedBox(height: 8),
+                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                  Text(isHu ? 'Legnagyobb sebesség' : 'Maximum speed', style: const TextStyle(color: Colors.white60)),
+                  Text('${_formatSpeed(maxRecordedSpeedKmh)} $speedUnit', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                ]),
+              ]),
+            ),
+          ),
+          Card(
+            color: racingPanel,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  const Icon(Icons.sensors, color: Color(0xFFD4AF37)),
+                  const SizedBox(width: 9),
+                  Text(isHu ? 'IMU / QMI8658' : 'IMU / QMI8658',
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                  const Spacer(),
+                  const Chip(label: Text('PENDING', style: TextStyle(fontSize: 9)),
+                    backgroundColor: Color(0xFF302126)),
+                ]),
+                const SizedBox(height: 8),
+                Text(isHu
+                  ? 'A dőlésszög és a 6 tengelyes szenzoradatok a kijelző firmware-ének és BLE adatprotokolljának bekötése után jelennek meg. Addig nem mutatunk kitalált értékeket.'
+                  : 'Lean angle and 6-axis sensor data will appear after the display firmware and BLE telemetry protocol are integrated. No placeholder readings are shown.',
+                  style: const TextStyle(color: Colors.white60, fontSize: 12, height: 1.45)),
+              ]),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Text(isHu
+            ? 'A gyorsulási érték GPS-sebességből számított becslés, nem műszeres fék- vagy gyorsulásmérés.'
+            : 'Acceleration is estimated from GPS speed changes, not measured by a dedicated accelerometer.',
+            style: const TextStyle(color: Colors.white38, fontSize: 11)),
+        ],
+      ),
+    );
+  }
+
+  double _telemetryDistanceKm(List<Map<String, dynamic>> points) {
+    double meters = 0;
+    for (var i = 1; i < points.length; i++) {
+      meters += Geolocator.distanceBetween(
+        (points[i - 1]['lat'] as num).toDouble(),
+        (points[i - 1]['lon'] as num).toDouble(),
+        (points[i]['lat'] as num).toDouble(),
+        (points[i]['lon'] as num).toDouble(),
+      );
+    }
+    return meters / 1000;
+  }
+}
