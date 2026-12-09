@@ -119,18 +119,15 @@ extension _SettingsActions on _MotoNavScreenState {
       child: ListView(
         padding: const EdgeInsets.all(18),
         children: [
-          Text(isHu ? 'BEÁLLÍTÁSOK' : 'SETTINGS',
-              style: const TextStyle(color: Color(0xFFD4AF37), fontSize: 13,
-                  fontWeight: FontWeight.w800, letterSpacing: 2)),
-          const SizedBox(height: 8),
-          Text(isHu ? 'Személyre szabás' : 'Personalisation',
-              style: const TextStyle(color: Color(0xFFD9DDE3), fontSize: 25,
-                  fontWeight: FontWeight.w700)),
-          const SizedBox(height: 22),
+          RacingPageHeader(
+            eyebrow: isHu ? 'GPX / VEZÉRLŐPULT' : 'GPX / CONTROL PANEL',
+            title: isHu ? 'Beállítások' : 'Settings',
+            subtitle: isHu ? 'A motoros rendszer személyre szabása' : 'Personalise your ride system',
+          ),
           Card(
-            color: const Color(0xFF171C23),
+            color: racingPanel,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16),
-                side: const BorderSide(color: Color(0xFF343B45))),
+                side: const BorderSide(color: racingBorder)),
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -155,9 +152,9 @@ extension _SettingsActions on _MotoNavScreenState {
           ),
           const SizedBox(height: 14),
           Card(
-            color: const Color(0xFF171C23),
+            color: racingPanel,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16),
-                side: const BorderSide(color: Color(0xFF343B45))),
+                side: const BorderSide(color: racingBorder)),
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -186,9 +183,9 @@ extension _SettingsActions on _MotoNavScreenState {
           ),
           const SizedBox(height: 14),
           Card(
-            color: const Color(0xFF171C23),
+            color: racingPanel,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16),
-                side: const BorderSide(color: Color(0xFF343B45))),
+                side: const BorderSide(color: racingBorder)),
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
