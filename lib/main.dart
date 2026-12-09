@@ -18,6 +18,7 @@ part 'navigation_actions.dart';
 part 'simulation_actions.dart';
 part 'settings_actions.dart';
 part 'trip_actions.dart';
+part 'telemetry_actions.dart';
 
 
 const String mapboxToken =
@@ -135,6 +136,14 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
   String homeAddress = '';
   final TextEditingController homeAddressController = TextEditingController();
   bool isNightMap = false;
+  bool speedLimitAlertEnabled = false;
+  DateTime? lastSpeedAlertAt;
+  double currentLongitudinalAccel = 0.0;
+  double maxAcceleration = 0.0;
+  double maxDeceleration = 0.0;
+  double maxRecordedSpeedKmh = 0.0;
+  double? previousGpsSpeedKmh;
+  DateTime? previousGpsSampleAt;
   int selectedTab = 0;
   late String bleStatus;
   LatLng currentPos = const LatLng(47.4979, 19.0402);
@@ -744,6 +753,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
         ],
       ),
           _buildSettingsPage(),
+          _buildTelemetryPage(),
           _buildTripHistoryPage(),
         ],
       ),
@@ -756,6 +766,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
         destinations: [
           NavigationDestination(icon: const Icon(Icons.map_outlined), selectedIcon: const Icon(Icons.map), label: lang == 'hu' ? 'Térkép' : 'Map'),
           NavigationDestination(icon: const Icon(Icons.settings_outlined), selectedIcon: const Icon(Icons.settings), label: lang == 'hu' ? 'Beállítások' : 'Settings'),
+          NavigationDestination(icon: const Icon(Icons.sensors_outlined), selectedIcon: const Icon(Icons.sensors), label: lang == 'hu' ? 'Telemetria' : 'Telemetry'),
           NavigationDestination(icon: const Icon(Icons.route_outlined), selectedIcon: const Icon(Icons.route), label: lang == 'hu' ? 'Utak' : 'Trips'),
         ],
       ),
