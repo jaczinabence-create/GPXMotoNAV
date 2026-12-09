@@ -245,10 +245,20 @@ extension _SearchActions on _MotoNavScreenState {
             body: {'data': query},
           ).timeout(const Duration(seconds: 22));
           if (result.statusCode == 200) {
-            response = result;
-            break;
+            try {
+              final candidate = jsonDecode(result.body);
+              if (candidate is Map && candidate['elements'] is List) {
+                response = result;
+                break;
+              }
+              lastFailure = 'invalid JSON response';
+            } catch (_) {
+              // Some Overpass mirrors return an HTML error page with HTTP 200.
+              lastFailure = 'invalid JSON response';
+            }
+          } else {
+            lastFailure = 'HTTP ${result.statusCode}';
           }
-          lastFailure = 'HTTP ${result.statusCode}';
         } catch (e) {
           lastFailure = e is TimeoutException ? 'timeout' : 'network';
         }
@@ -260,10 +270,20 @@ extension _SearchActions on _MotoNavScreenState {
           final result = await http.get(getUri)
               .timeout(const Duration(seconds: 18));
           if (result.statusCode == 200) {
-            response = result;
-            break;
+            try {
+              final candidate = jsonDecode(result.body);
+              if (candidate is Map && candidate['elements'] is List) {
+                response = result;
+                break;
+              }
+              lastFailure = 'invalid JSON response';
+            } catch (_) {
+              // Some Overpass mirrors return an HTML error page with HTTP 200.
+              lastFailure = 'invalid JSON response';
+            }
+          } else {
+            lastFailure = 'HTTP ${result.statusCode}';
           }
-          lastFailure = 'HTTP ${result.statusCode}';
         } catch (e) {
           lastFailure = e is TimeoutException ? 'timeout' : 'network';
         }
@@ -281,11 +301,7 @@ extension _SearchActions on _MotoNavScreenState {
         }
         throw Exception(lastFailure);
       }
-      final decoded = jsonDecode(response.body);
-      if (decoded is! Map || decoded['elements'] is! List) {
-        throw const FormatException('Invalid Overpass response');
-      }
-
+      final decoded = jsonDecode(response.body) as Map;
       final elements = decoded['elements'] as List;
       const Distance distance = Distance();
       final found = <SearchSuggestion>[];
@@ -343,23 +359,23 @@ extension _SearchActions on _MotoNavScreenState {
     }
   }
   Future<List<SearchSuggestion>> _fetchPhotonPoiFallback(String category) async {
-    final osmTags = switch (category) {
-      'fuel' => <String>['amenity:fuel'],
-      'food' => <String>['amenity:restaurant', 'amenity:cafe', 'amenity:fast_food', 'amenity:pub'],
-      'shop' => <String>['shop:supermarket', 'shop:convenience', 'shop:mall'],
-      'parking' => <String>['amenity:parking'],
-      _ => <String>[],
+    final config = switch (category) {
+      'fuel' => ('fuel station', <String>['amenity:fuel']),
+      'food' => ('restaurant', <String>['amenity:restaurant', 'amenity:cafe', 'amenity:fast_food', 'amenity:pub']),
+      'shop' => ('supermarket', <String>['shop:supermarket', 'shop:convenience', 'shop:mall']),
+      'parking' => ('parking', <String>['amenity:parking']),
+      _ => ('', <String>[]),
     };
-    if (osmTags.isEmpty) return [];
+    if (config.$1.isEmpty) return [];
     try {
-      // Photon reverse search is designed for nearby results. /api requires a
-      // text query, so using it with only coordinates returns an error.
-      final uri = Uri.https('photon.komoot.io', '/reverse', {
+      // Photon forward search accepts a text query; coordinates bias results
+      // toward the rider. Filter results to the same 5 km search radius.
+      final uri = Uri.https('photon.komoot.io', '/api/', {
+        'q': config.$1,
         'lat': currentPos.latitude.toString(),
         'lon': currentPos.longitude.toString(),
-        'radius': '5',
-        'limit': '30',
-        'osm_tag': osmTags,
+        'limit': '50',
+        'osm_tag': config.$2,
       });
       final response = await http.get(uri).timeout(const Duration(seconds: 12));
       if (response.statusCode != 200) return [];
@@ -377,10 +393,11 @@ extension _SearchActions on _MotoNavScreenState {
           (coordinates[1] as num).toDouble(),
           (coordinates[0] as num).toDouble(),
         );
+        final km = distance.as(LengthUnit.Meter, currentPos, point) / 1000.0;
+        if (km > 5.0) continue;
         final name = (props['name'] ?? props['street'] ??
             (lang == 'hu' ? 'Névtelen hely' : 'Unnamed place')).toString();
         final city = (props['city'] ?? props['district'] ?? '').toString();
-        final km = distance.as(LengthUnit.Meter, currentPos, point) / 1000.0;
         found.add(SearchSuggestion(
           title: name,
           subtitle: city.isEmpty ? category : '$category • $city',
