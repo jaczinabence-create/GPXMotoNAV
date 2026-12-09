@@ -88,11 +88,16 @@ extension _TripActions on _MotoNavScreenState {
       final data = jsonDecode(response.body);
       final features = data['features'] as List? ?? [];
       if (features.isEmpty) return fallback;
-      final props = features.first['properties'] as Map? ?? {};
-      final parts = [
-        props['name'], props['street'], props['city'] ?? props['town'] ?? props['village']
-      ].where((value) => value != null && value.toString().trim().isNotEmpty)
-       .map((value) => value.toString()).toSet().toList();
+      final props = Map<String, dynamic>.from(features.first['properties'] as Map? ?? {});
+      final street = (props['street'] ?? props['name'] ?? '').toString().trim();
+      final house = (props['housenumber'] ?? '').toString().trim();
+      final city = (props['city'] ?? props['town'] ?? props['village'] ?? props['district'] ?? '').toString().trim();
+      final postcode = (props['postcode'] ?? '').toString().trim();
+      final parts = <String>[
+        if (street.isNotEmpty) (house.isNotEmpty ? '$street $house' : street),
+        if (city.isNotEmpty && city != street) city,
+        if (postcode.isNotEmpty) postcode,
+      ];
       return parts.isEmpty ? fallback : parts.join(', ');
     } catch (_) {
       return fallback;
