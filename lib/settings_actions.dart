@@ -123,6 +123,7 @@ extension _SettingsActions on _MotoNavScreenState {
             eyebrow: isHu ? 'GPX / VEZÉRLŐPULT' : 'GPX / CONTROL PANEL',
             title: isHu ? 'Beállítások' : 'Settings',
             subtitle: isHu ? 'A motoros rendszer személyre szabása' : 'Personalise your ride system',
+            horizontalPadding: 0,
           ),
           Card(
             color: racingPanel,
