@@ -63,7 +63,7 @@ extension _ExtraRideActions on _MotoNavScreenState {
     if (accepted != true) { controller.dispose(); return; }
     try {
       final xml = controller.text;
-      final matches = RegExp(r'<trkpt\\s+lat="([^"]+)"\\s+lon="([^"]+)"[^>]*>').allMatches(xml);
+      final matches = RegExp(r'<trkpt\s+lat="([^"]+)"\s+lon="([^"]+)"[^>]*>').allMatches(xml);
       final points = <LatLng>[];
       for (final match in matches) {
         final lat = double.tryParse(match.group(1) ?? '');
