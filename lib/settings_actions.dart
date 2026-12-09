@@ -28,6 +28,7 @@ extension _SettingsActions on _MotoNavScreenState {
       mapMode = prefs.getString('map_mode') ?? 'auto';
       unitSystem = prefs.getString('unit_system') ?? 'metric';
       homeAddress = prefs.getString('home_address') ?? '';
+      speedLimitAlertEnabled = prefs.getBool('speed_limit_alert_enabled') ?? false;
       homeAddressController.text = homeAddress;
       final homeLat = prefs.getDouble('home_lat');
       final homeLon = prefs.getDouble('home_lon');
@@ -35,6 +36,12 @@ extension _SettingsActions on _MotoNavScreenState {
           ? LatLng(homeLat, homeLon) : null;
     });
     _refreshMapTheme();
+  }
+
+  Future<void> _setSpeedLimitAlert(bool enabled) async {
+    setState(() => speedLimitAlertEnabled = enabled);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('speed_limit_alert_enabled', enabled);
   }
 
   Future<void> _setLanguage(String value) async {
@@ -273,6 +280,25 @@ extension _SettingsActions on _MotoNavScreenState {
               ]),
             ),
           ),
+          Card(
+            color: racingPanel,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16),
+                side: const BorderSide(color: racingBorder)),
+            child: SwitchListTile(
+              value: speedLimitAlertEnabled,
+              onChanged: _setSpeedLimitAlert,
+              activeColor: const Color(0xFFD4AF37),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              secondary: const Icon(Icons.speed, color: Color(0xFFD4AF37)),
+              title: Text(isHu ? 'Sebességhatár-riasztás' : 'Speed limit alert',
+                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+              subtitle: Text(isHu
+                ? 'Figyelmeztetés, ha a GPS-sebesség meghaladja az útra jelzett korlátot.'
+                : 'Warn when GPS speed exceeds the mapped road limit.',
+                style: const TextStyle(color: Colors.white60, fontSize: 12)),
+            ),
+          ),
+          const SizedBox(height: 14),
           const SizedBox(height: 14),
           Card(
             color: racingPanel,
