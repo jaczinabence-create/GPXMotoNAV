@@ -127,7 +127,7 @@ extension _SettingsActions on _MotoNavScreenState {
       // Apartment/unit numbers are useful as the saved label, but geocoders
       // generally locate the building rather than an individual flat.
       final lookupAddress = enteredAddress.replaceFirst(
-        RegExp(r'^\\s*(flat|apartment|apt|unit)\\s*[\\w-]+\\s*,?\\s*', caseSensitive: false),
+        RegExp(r'^\s*(flat|apartment|apt|unit)\s*[\w-]+\s*,?\s*', caseSensitive: false),
         '',
       ).trim();
       final encodedQuery = Uri.encodeComponent(lookupAddress);
