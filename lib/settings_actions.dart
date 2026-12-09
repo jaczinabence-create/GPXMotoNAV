@@ -120,16 +120,20 @@ extension _SettingsActions on _MotoNavScreenState {
   }
 
   Future<void> _saveHomeAddress() async {
-    final query = homeAddressController.text.trim();
-    if (query.isEmpty) { await _clearHomeAddress(); return; }
+    final enteredAddress = homeAddressController.text.trim();
+    if (enteredAddress.isEmpty) { await _clearHomeAddress(); return; }
     FocusScope.of(context).unfocus();
     try {
-      // Use the same Mapbox geocoding service already used by app search.
-      // The public Photon endpoint is returning HTTP 403 for address lookups.
-      final encodedQuery = Uri.encodeComponent(query);
+      // Apartment/unit numbers are useful as the saved label, but geocoders
+      // generally locate the building rather than an individual flat.
+      final lookupAddress = enteredAddress.replaceFirst(
+        RegExp(r'^\\s*(flat|apartment|apt|unit)\\s*[\\w-]+\\s*,?\\s*', caseSensitive: false),
+        '',
+      ).trim();
+      final encodedQuery = Uri.encodeComponent(lookupAddress);
       final uri = Uri.parse(
         'https://api.mapbox.com/geocoding/v5/mapbox.places/$encodedQuery.json'
-        '?autocomplete=false&limit=1&language=$lang'
+        '?autocomplete=false&limit=10&types=address,poi&language=$lang'
         '&proximity=${currentPos.longitude},${currentPos.latitude}'
         '&access_token=$mapboxToken',
       );
@@ -140,23 +144,60 @@ extension _SettingsActions on _MotoNavScreenState {
       final data = jsonDecode(response.body);
       final features = data is Map ? data['features'] as List? ?? [] : [];
       if (features.isEmpty) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(lang == 'hu' ? 'A címet nem találtam. Pontosítsd a címet.' : 'Address not found. Please make it more specific.')));
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(lang == 'hu'
+          ? 'Nem találtam pontos épület- vagy címpontot. Próbáld a lakásszám nélkül, az épület nevével és az utcával.'
+          : 'No precise building or address result found. Try without the flat number, using the building name and street.')));
         return;
       }
-      final feature = features.first as Map;
-      final coords = feature['center'] as List;
+
+      // Prefer the result matching the most parts of the supplied address.
+      final tokens = lookupAddress
+          .toLowerCase()
+          .split(RegExp(r'[^a-z0-9áéíóöőúüű]+'))
+          .where((token) => token.length > 1)
+          .toSet();
+      Map? bestFeature;
+      var bestScore = -1;
+      for (final raw in features) {
+        if (raw is! Map) continue;
+        final feature = raw;
+        final searchable = '${feature['text'] ?? ''} ${feature['place_name'] ?? ''} ${feature['address'] ?? ''}'.toLowerCase();
+        final matched = tokens.where((token) => searchable.contains(token)).length;
+        final placeTypes = feature['place_type'] is List ? feature['place_type'] as List : [];
+        final typeBonus = placeTypes.contains('poi') ? 2 : (placeTypes.contains('address') ? 1 : 0);
+        final score = matched * 10 + typeBonus;
+        if (score > bestScore) {
+          bestScore = score;
+          bestFeature = feature;
+        }
+      }
+      if (bestFeature == null || bestScore < 20) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(lang == 'hu'
+          ? 'Nem találtam elég pontos egyezést. Ellenőrizd az épület nevét és az utcát.'
+          : 'No sufficiently accurate match found. Check the building name and street.')));
+        return;
+      }
+      final coords = bestFeature['center'] as List;
       final point = LatLng((coords[1] as num).toDouble(), (coords[0] as num).toDouble());
-      final savedLabel = (feature['place_name'] ?? feature['text'] ?? query).toString();
+      // Keep exactly what the rider entered, including Flat 8.
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('home_address', savedLabel);
+      await prefs.setString('home_address', enteredAddress);
       await prefs.setDouble('home_lat', point.latitude);
       await prefs.setDouble('home_lon', point.longitude);
       if (!mounted) return;
-      setState(() { homePosition = point; homeAddress = savedLabel; homeAddressController.text = savedLabel; });
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(lang == 'hu' ? 'Otthoni cím elmentve.' : 'Home address saved.')));
+      setState(() {
+        homePosition = point;
+        homeAddress = enteredAddress;
+        homeAddressController.text = enteredAddress;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(lang == 'hu'
+        ? 'Otthoni cím elmentve. A térképpont az épületet jelöli.'
+        : 'Home address saved. The map pin marks the building.')));
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(lang == 'hu' ? 'Nem sikerült menteni a címet: $error' : 'Could not save address: $error')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(lang == 'hu'
+        ? 'Nem sikerült menteni a címet: $error'
+        : 'Could not save address: $error')));
     }
   }
 
