@@ -131,6 +131,9 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
   String lang = 'hu';
   String mapMode = 'auto';
   String unitSystem = 'metric';
+  LatLng? homePosition;
+  String homeAddress = '';
+  final TextEditingController homeAddressController = TextEditingController();
   bool isNightMap = false;
   int selectedTab = 0;
   late String bleStatus;
@@ -247,6 +250,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     scanSubscription?.cancel();
     positionStream?.cancel();
     searchFocusNode.dispose();
+    homeAddressController.dispose();
     connectedDevice?.disconnect();
     super.dispose();
   }
@@ -546,6 +550,29 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
                       const SizedBox(width: 7),
                       Text(_speedUnit, style: const TextStyle(color: Color(0xFFD4AF37), fontSize: 10, fontWeight: FontWeight.bold)),
                     ]),
+                  ),
+                ),
+                Positioned(
+                  top: 68,
+                  right: 12,
+                  child: Material(
+                    color: const Color(0xF20D1015),
+                    shape: const CircleBorder(),
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: _navigateHome,
+                      child: Container(
+                        width: 46,
+                        height: 46,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(color: racingGold.withOpacity(0.8)),
+                        ),
+                        child: Icon(Icons.home_rounded,
+                          color: homePosition == null ? Colors.white54 : racingGold,
+                          size: 23),
+                      ),
+                    ),
                   ),
                 ),
                 Positioned(
