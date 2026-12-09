@@ -343,20 +343,23 @@ extension _SearchActions on _MotoNavScreenState {
     }
   }
   Future<List<SearchSuggestion>> _fetchPhotonPoiFallback(String category) async {
-    final osmTag = switch (category) {
-      'fuel' => 'amenity:fuel',
-      'food' => 'amenity:restaurant',
-      'shop' => 'shop:supermarket',
-      'parking' => 'amenity:parking',
-      _ => '',
+    final osmTags = switch (category) {
+      'fuel' => <String>['amenity:fuel'],
+      'food' => <String>['amenity:restaurant', 'amenity:cafe', 'amenity:fast_food', 'amenity:pub'],
+      'shop' => <String>['shop:supermarket', 'shop:convenience', 'shop:mall'],
+      'parking' => <String>['amenity:parking'],
+      _ => <String>[],
     };
-    if (osmTag.isEmpty) return [];
+    if (osmTags.isEmpty) return [];
     try {
-      final uri = Uri.https('photon.komoot.io', '/api/', {
+      // Photon reverse search is designed for nearby results. /api requires a
+      // text query, so using it with only coordinates returns an error.
+      final uri = Uri.https('photon.komoot.io', '/reverse', {
         'lat': currentPos.latitude.toString(),
         'lon': currentPos.longitude.toString(),
+        'radius': '5',
         'limit': '30',
-        'osm_tag': osmTag,
+        'osm_tag': osmTags,
       });
       final response = await http.get(uri).timeout(const Duration(seconds: 12));
       if (response.statusCode != 200) return [];
