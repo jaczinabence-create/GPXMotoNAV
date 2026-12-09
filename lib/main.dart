@@ -10,6 +10,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'startup_screen.dart';
+import 'racing_ui.dart';
 part 'location_actions.dart';
 part 'bluetooth_actions.dart';
 part 'search_actions.dart';
@@ -33,10 +34,45 @@ void main() {
         surface: const Color(0xFF171C23),
       ),
       appBarTheme: const AppBarTheme(
-        backgroundColor: Color(0xFF10141A),
+        backgroundColor: Color(0xFF0D1117),
         foregroundColor: Colors.white,
         elevation: 0,
         centerTitle: false,
+        titleSpacing: 18,
+      ),
+      cardTheme: CardThemeData(
+        color: racingPanel,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(13),
+          side: const BorderSide(color: racingBorder),
+        ),
+      ),
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor: const Color(0xFF0D1117),
+        indicatorColor: racingGold.withOpacity(0.18),
+        labelTextStyle: WidgetStateProperty.resolveWith((states) => TextStyle(
+          color: states.contains(WidgetState.selected) ? racingGold : Colors.white54,
+          fontSize: 11,
+          fontWeight: states.contains(WidgetState.selected) ? FontWeight.w800 : FontWeight.w500,
+          letterSpacing: 0.3,
+        )),
+        iconTheme: WidgetStateProperty.resolveWith((states) => IconThemeData(
+          color: states.contains(WidgetState.selected) ? racingGold : Colors.white54,
+        )),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: const Color(0xFF171C23),
+        contentPadding: const EdgeInsets.symmetric(vertical: 14, horizontal: 14),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(13),
+          borderSide: const BorderSide(color: racingBorder),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(13),
+          borderSide: const BorderSide(color: racingGold, width: 1.5),
+        ),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
@@ -220,8 +256,14 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     return Scaffold(
       backgroundColor: const Color(0xFF080A0D),
       appBar: AppBar(
-        backgroundColor: const Color(0xFF10141A),
-        title: RichText(
+        backgroundColor: const Color(0xFF0D1117),
+        toolbarHeight: 62,
+        title: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            RichText(
           text: const TextSpan(
             children: [
               TextSpan(
@@ -245,6 +287,10 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
               ),
             ],
           ),
+            ),
+            const SizedBox(height: 3),
+            const RacingStripe(width: 116, height: 3),
+          ],
         ),
         actions: [
           IconButton(
@@ -266,16 +312,45 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
         children: [
           Container(
             width: double.infinity,
-            color: const Color(0xFF171C23),
-            padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 16),
-            child: Text(
-              bleStatus,
-              style: TextStyle(
-                color: connectedDevice != null
-                    ? Color(0xFF8DE0B5)
-                    : Color(0xFFD4AF37),
-                fontSize: 13,
+            padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 16),
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                colors: [Color(0xFF1A2028), Color(0xFF11161D)],
               ),
+              border: Border(bottom: BorderSide(color: Color(0xFF343B45))),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    color: connectedDevice != null ? const Color(0xFF8DE0B5) : racingGold,
+                    shape: BoxShape.circle,
+                    boxShadow: [
+                      BoxShadow(
+                        color: (connectedDevice != null ? const Color(0xFF8DE0B5) : racingGold).withOpacity(0.55),
+                        blurRadius: 7,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    bleStatus.toUpperCase(),
+                    style: TextStyle(
+                      color: connectedDevice != null ? const Color(0xFF8DE0B5) : racingGold,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 1.1,
+                    ),
+                  ),
+                ),
+                const Text('SYSTEM  /  01', style: TextStyle(
+                  color: Colors.white30, fontSize: 9, letterSpacing: 1.2, fontWeight: FontWeight.w700,
+                )),
+              ],
             ),
           ),
           Padding(
@@ -602,8 +677,12 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
           Container(
             padding: const EdgeInsets.all(12),
             decoration: const BoxDecoration(
-              color: Color(0xFF10141A),
-              border: Border(top: BorderSide(color: Color(0xFF292B31))),
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color(0xFF171D25), Color(0xFF0D1117)],
+              ),
+              border: Border(top: BorderSide(color: Color(0xFF343B45))),
             ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -637,7 +716,8 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
         ],
       ),
       bottomNavigationBar: NavigationBar(
-        backgroundColor: const Color(0xFF10141A),
+        height: 68,
+        backgroundColor: const Color(0xFF0D1117),
         indicatorColor: const Color(0xFFD4AF37).withOpacity(0.18),
         selectedIndex: selectedTab,
         onDestinationSelected: (index) => setState(() => selectedTab = index),
