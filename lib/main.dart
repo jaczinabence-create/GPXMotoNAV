@@ -124,6 +124,12 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
 
   BluetoothDevice? connectedDevice;
   BluetoothCharacteristic? navCharacteristic;
+  StreamSubscription<List<int>>? imuSubscription;
+  bool imuOnline = false, imuCalibrated = false;
+  double imuLeanAngleDeg = 0.0;
+  double imuAx = 0.0, imuAy = 0.0, imuAz = 0.0;
+  double imuGx = 0.0, imuGy = 0.0, imuGz = 0.0;
+  DateTime? lastImuUpdate;
   StreamSubscription<Position>? positionStream;
   StreamSubscription<List<ScanResult>>? scanSubscription;
   Timer? simTimer;
@@ -259,6 +265,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     tripSaveTimer?.cancel();
     searchDebounce?.cancel();
     scanSubscription?.cancel();
+    imuSubscription?.cancel();
     positionStream?.cancel();
     searchFocusNode.dispose();
     homeAddressController.dispose();
