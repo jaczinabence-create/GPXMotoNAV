@@ -158,16 +158,26 @@ extension _TripActions on _MotoNavScreenState {
       child: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(18, 18, 18, 10),
-            child: Row(children: [
-              const Icon(Icons.route, color: Color(0xFFD4AF37), size: 26),
-              const SizedBox(width: 10),
-              Expanded(child: Text(isHu ? 'Megtett utak' : 'Recorded trips',
-                style: const TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.bold))),
-              if (isRecordingTrip)
-                const Chip(avatar: Icon(Icons.fiber_manual_record, color: Colors.red, size: 13),
-                  label: Text('REC'), backgroundColor: Color(0xFF302126)),
-            ]),
+            padding: const EdgeInsets.only(bottom: 2),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                RacingPageHeader(
+                  eyebrow: 'GPX / RIDE LOG',
+                  title: isHu ? 'Megtett utak' : 'Recorded trips',
+                  subtitle: isHu ? 'Menetek és útvonalak' : 'Your rides and routes',
+                ),
+                if (isRecordingTrip)
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(18, 0, 18, 10),
+                    child: Chip(
+                      avatar: Icon(Icons.fiber_manual_record, color: Colors.red, size: 13),
+                      label: Text('RECORDING'),
+                      backgroundColor: Color(0xFF302126),
+                    ),
+                  ),
+              ],
+            ),
           ),
           Expanded(
             child: savedTrips.isEmpty
@@ -186,9 +196,9 @@ extension _TripActions on _MotoNavScreenState {
                     final distText = _formatDistance(km);
                     final avg = (trip['averageKmh'] as num?)?.toDouble() ?? 0;
                     return Card(
-                      color: const Color(0xFF171C23),
+                      color: racingPanel,
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14),
-                        side: const BorderSide(color: Color(0xFF343B45))),
+                        side: const BorderSide(color: racingBorder)),
                       child: ListTile(
                         leading: const CircleAvatar(backgroundColor: Color(0xFF29251A),
                           child: Icon(Icons.motorcycle, color: Color(0xFFD4AF37))),
