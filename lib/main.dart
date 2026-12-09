@@ -460,8 +460,13 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
                         polylines: [
                           Polyline(
                             points: routePoints,
+                            strokeWidth: 9.0,
+                            color: Color(0xB8000000),
+                          ),
+                          Polyline(
+                            points: routePoints,
                             strokeWidth: 5.0,
-                            color: Color(0xFF8DE0B5),
+                            color: racingGold,
                           ),
                         ],
                       ),
