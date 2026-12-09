@@ -48,15 +48,17 @@ class RacingPageHeader extends StatelessWidget {
     required this.eyebrow,
     required this.title,
     this.subtitle,
+    this.horizontalPadding = 18,
   });
 
   final String eyebrow;
   final String title;
   final String? subtitle;
+  final double horizontalPadding;
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
+        padding: EdgeInsets.fromLTRB(horizontalPadding, 18, horizontalPadding, 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
