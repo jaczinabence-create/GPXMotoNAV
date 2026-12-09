@@ -31,6 +31,7 @@ extension _LocationActions on _MotoNavScreenState {
           if (pos.heading > 0) currentHeading = pos.heading;
           currentSpeedKmh = max(0.0, pos.speed * 3.6);
         });
+        _updateGpsTelemetry(pos);
         _recordTripPosition(pos);
         _fetchNearbyRoadsIfNeeded(currentPos);
         _fetchSpeedLimitIfNeeded(currentPos);
