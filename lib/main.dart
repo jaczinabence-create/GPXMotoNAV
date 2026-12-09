@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
@@ -19,6 +20,7 @@ part 'simulation_actions.dart';
 part 'settings_actions.dart';
 part 'trip_actions.dart';
 part 'telemetry_actions.dart';
+part 'ride_tools_actions.dart';
 
 
 const String mapboxToken =
@@ -754,6 +756,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
       ),
           _buildSettingsPage(),
           _buildTelemetryPage(),
+          _buildRideToolsPage(),
           _buildTripHistoryPage(),
         ],
       ),
@@ -767,6 +770,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
           NavigationDestination(icon: const Icon(Icons.map_outlined), selectedIcon: const Icon(Icons.map), label: lang == 'hu' ? 'Térkép' : 'Map'),
           NavigationDestination(icon: const Icon(Icons.settings_outlined), selectedIcon: const Icon(Icons.settings), label: lang == 'hu' ? 'Beállítások' : 'Settings'),
           NavigationDestination(icon: const Icon(Icons.sensors_outlined), selectedIcon: const Icon(Icons.sensors), label: lang == 'hu' ? 'Telemetria' : 'Telemetry'),
+          NavigationDestination(icon: const Icon(Icons.build_outlined), selectedIcon: const Icon(Icons.build), label: lang == 'hu' ? 'Eszközök' : 'Tools'),
           NavigationDestination(icon: const Icon(Icons.route_outlined), selectedIcon: const Icon(Icons.route), label: lang == 'hu' ? 'Utak' : 'Trips'),
         ],
       ),
