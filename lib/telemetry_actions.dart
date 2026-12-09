@@ -35,8 +35,8 @@ extension _TelemetryActions on _MotoNavScreenState {
         duration: const Duration(seconds: 4),
         backgroundColor: const Color(0xFF7A2929),
         content: Text(lang == 'hu'
-          ? 'Sebességhatár túllépve • ${speed.round()} / ${currentSpeedLimitKmh} km/h'
-          : 'Speed limit exceeded • ${speed.round()} / ${currentSpeedLimitKmh} km/h'),
+          ? 'Sebességhatár túllépve • ${speedKmh.round()} / ${currentSpeedLimitKmh} km/h'
+          : 'Speed limit exceeded • ${speedKmh.round()} / ${currentSpeedLimitKmh} km/h'),
       ));
   }
 
