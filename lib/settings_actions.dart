@@ -124,25 +124,29 @@ extension _SettingsActions on _MotoNavScreenState {
     if (query.isEmpty) { await _clearHomeAddress(); return; }
     FocusScope.of(context).unfocus();
     try {
-      final uri = Uri.https('photon.komoot.io', '/api/', {
-        'q': query, 'limit': '1',
-        'lat': currentPos.latitude.toString(), 'lon': currentPos.longitude.toString(),
-      });
-      final response = await http.get(uri).timeout(const Duration(seconds: 10));
-      if (response.statusCode != 200) throw Exception('HTTP ${response.statusCode}');
+      // Use the same Mapbox geocoding service already used by app search.
+      // The public Photon endpoint is returning HTTP 403 for address lookups.
+      final encodedQuery = Uri.encodeComponent(query);
+      final uri = Uri.parse(
+        'https://api.mapbox.com/geocoding/v5/mapbox.places/$encodedQuery.json'
+        '?autocomplete=false&limit=1&language=$lang'
+        '&proximity=${currentPos.longitude},${currentPos.latitude}'
+        '&access_token=$mapboxToken',
+      );
+      final response = await http.get(uri).timeout(const Duration(seconds: 12));
+      if (response.statusCode != 200) {
+        throw Exception('Geocoding HTTP ${response.statusCode}');
+      }
       final data = jsonDecode(response.body);
       final features = data is Map ? data['features'] as List? ?? [] : [];
       if (features.isEmpty) {
         if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(lang == 'hu' ? 'A címet nem találtam. Pontosítsd a címet.' : 'Address not found. Please make it more specific.')));
         return;
       }
-      final feature = features.first;
-      final coords = feature['geometry']['coordinates'] as List;
+      final feature = features.first as Map;
+      final coords = feature['center'] as List;
       final point = LatLng((coords[1] as num).toDouble(), (coords[0] as num).toDouble());
-      final props = feature['properties'] as Map? ?? {};
-      final resolved = [props['name'] ?? props['street'], props['housenumber'], props['city'] ?? props['town'] ?? props['village'], props['postcode']]
-        .where((v) => v != null && v.toString().trim().isNotEmpty).map((v) => v.toString()).toSet().join(', ');
-      final savedLabel = resolved.isEmpty ? query : resolved;
+      final savedLabel = (feature['place_name'] ?? feature['text'] ?? query).toString();
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('home_address', savedLabel);
       await prefs.setDouble('home_lat', point.latitude);
