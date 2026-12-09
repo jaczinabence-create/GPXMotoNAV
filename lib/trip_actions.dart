@@ -216,7 +216,16 @@ extension _TripActions on _MotoNavScreenState {
                           '$distText  •  ${(duration / 60).round()} min  •  ${_formatSpeed(avg)} $_speedUnit',
                           style: const TextStyle(color: Colors.white60, height: 1.5)),
                         isThreeLine: true,
-                        trailing: const Icon(Icons.chevron_right, color: Color(0xFFD4AF37)),
+                        trailing: PopupMenuButton<String>(
+                          icon: const Icon(Icons.more_vert, color: Color(0xFFD4AF37)),
+                          onSelected: (action) {
+                            if (action == 'export') _exportTripGpx(trip);
+                          },
+                          itemBuilder: (_) => [
+                            PopupMenuItem(value: 'export',
+                              child: Text(lang == 'hu' ? 'GPX exportálása' : 'Export GPX')),
+                          ],
+                        ),
                         onTap: () {
                           final raw = trip['points'] as List? ?? [];
                           final pts = raw.whereType<Map>().map((p) => LatLng(
