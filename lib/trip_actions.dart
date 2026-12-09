@@ -59,6 +59,12 @@ extension _TripActions on _MotoNavScreenState {
       'lon': point.longitude,
       'time': DateTime.now().toIso8601String(),
       'speedKmh': max(0.0, speedKmh),
+      if (imuOnline) ...{
+        'imuLeanDeg': imuLeanAngleDeg,
+        'imuCalibrated': imuCalibrated,
+        'imuAxG': imuAx, 'imuAyG': imuAy, 'imuAzG': imuAz,
+        'imuGxDps': imuGx, 'imuGyDps': imuGy, 'imuGzDps': imuGz,
+      },
     });
     if (activeTripPoints.length % 5 == 0) _persistActiveTrip();
   }
