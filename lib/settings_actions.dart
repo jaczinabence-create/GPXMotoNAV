@@ -27,6 +27,12 @@ extension _SettingsActions on _MotoNavScreenState {
       lang = prefs.getString('language') ?? 'hu';
       mapMode = prefs.getString('map_mode') ?? 'auto';
       unitSystem = prefs.getString('unit_system') ?? 'metric';
+      homeAddress = prefs.getString('home_address') ?? '';
+      homeAddressController.text = homeAddress;
+      final homeLat = prefs.getDouble('home_lat');
+      final homeLon = prefs.getDouble('home_lon');
+      homePosition = homeLat != null && homeLon != null
+          ? LatLng(homeLat, homeLon) : null;
     });
     _refreshMapTheme();
   }
@@ -113,6 +119,57 @@ extension _SettingsActions on _MotoNavScreenState {
     return utcDate.add(Duration(minutes: utcMinutes)).toLocal();
   }
 
+  Future<void> _saveHomeAddress() async {
+    final query = homeAddressController.text.trim();
+    if (query.isEmpty) { await _clearHomeAddress(); return; }
+    FocusScope.of(context).unfocus();
+    try {
+      final uri = Uri.https('photon.komoot.io', '/api/', {
+        'q': query, 'limit': '1',
+        'lat': currentPos.latitude.toString(), 'lon': currentPos.longitude.toString(),
+      });
+      final response = await http.get(uri).timeout(const Duration(seconds: 10));
+      if (response.statusCode != 200) throw Exception('HTTP ${response.statusCode}');
+      final data = jsonDecode(response.body);
+      final features = data is Map ? data['features'] as List? ?? [] : [];
+      if (features.isEmpty) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(lang == 'hu' ? 'A címet nem találtam. Pontosítsd a címet.' : 'Address not found. Please make it more specific.')));
+        return;
+      }
+      final feature = features.first;
+      final coords = feature['geometry']['coordinates'] as List;
+      final point = LatLng((coords[1] as num).toDouble(), (coords[0] as num).toDouble());
+      final props = feature['properties'] as Map? ?? {};
+      final resolved = [props['name'] ?? props['street'], props['housenumber'], props['city'] ?? props['town'] ?? props['village'], props['postcode']]
+        .where((v) => v != null && v.toString().trim().isNotEmpty).map((v) => v.toString()).toSet().join(', ');
+      final savedLabel = resolved.isEmpty ? query : resolved;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('home_address', savedLabel);
+      await prefs.setDouble('home_lat', point.latitude);
+      await prefs.setDouble('home_lon', point.longitude);
+      if (!mounted) return;
+      setState(() { homePosition = point; homeAddress = savedLabel; homeAddressController.text = savedLabel; });
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(lang == 'hu' ? 'Otthoni cím elmentve.' : 'Home address saved.')));
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(lang == 'hu' ? 'Nem sikerült menteni a címet: $error' : 'Could not save address: $error')));
+    }
+  }
+
+  Future<void> _clearHomeAddress() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('home_address'); await prefs.remove('home_lat'); await prefs.remove('home_lon');
+    if (!mounted) return;
+    setState(() { homeAddress = ''; homePosition = null; homeAddressController.clear(); });
+  }
+
+  Future<void> _navigateHome() async {
+    if (homePosition == null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(lang == 'hu' ? 'Előbb add meg az otthoni címet a Beállításokban.' : 'Set your home address in Settings first.')));
+      return;
+    }
+    await _routeToDestination(homePosition!, lang == 'hu' ? 'Haza • $homeAddress' : 'Home • $homeAddress');
+  }
   Widget _buildSettingsPage() {
     final isHu = lang == 'hu';
     return SafeArea(
@@ -125,6 +182,53 @@ extension _SettingsActions on _MotoNavScreenState {
             subtitle: isHu ? 'A motoros rendszer személyre szabása' : 'Personalise your ride system',
             horizontalPadding: 0,
           ),
+          Card(
+            color: racingPanel,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16),
+                side: const BorderSide(color: racingBorder)),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  const Icon(Icons.home_rounded, color: Color(0xFFD4AF37)),
+                  const SizedBox(width: 10),
+                  Text(isHu ? 'Otthoni cím' : 'Home address',
+                    style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold)),
+                ]),
+                const SizedBox(height: 8),
+                Text(isHu ? 'Ezt a címet nyitja meg a térképen a Haza gomb.' : 'The Home button on the map will route to this address.',
+                  style: const TextStyle(color: Colors.white60, fontSize: 13)),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: homeAddressController,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) => _saveHomeAddress(),
+                  decoration: InputDecoration(
+                    hintText: isHu ? 'Pl. 10 High Street, Winchester' : 'e.g. 10 High Street, Winchester',
+                    prefixIcon: const Icon(Icons.location_on_outlined, color: Color(0xFFD4AF37)),
+                    suffixIcon: homeAddress.isNotEmpty
+                      ? IconButton(icon: const Icon(Icons.clear), onPressed: _clearHomeAddress) : null,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                SizedBox(width: double.infinity,
+                  child: ElevatedButton.icon(
+                    onPressed: _saveHomeAddress,
+                    icon: const Icon(Icons.save_outlined),
+                    label: Text(isHu ? 'Otthoni cím mentése' : 'Save home address'),
+                    style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFD4AF37), foregroundColor: Colors.black),
+                  )),
+                if (homeAddress.isNotEmpty)
+                  Padding(padding: const EdgeInsets.only(top: 8),
+                    child: Row(children: [
+                      const Icon(Icons.check_circle, size: 15, color: Color(0xFF8DE0B5)),
+                      const SizedBox(width: 6),
+                      Expanded(child: Text(homeAddress, style: const TextStyle(color: Colors.white70, fontSize: 12))),
+                    ])),
+              ]),
+            ),
+          ),
+          const SizedBox(height: 14),
           Card(
             color: racingPanel,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16),
