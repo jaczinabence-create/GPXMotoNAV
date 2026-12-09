@@ -63,7 +63,7 @@ uint16_t calibrationSamples = 0;
 static constexpr uint16_t CALIBRATION_REQUIRED = 200;
 double sumAx = 0, sumAy = 0, sumAz = 0, sumGx = 0, sumGy = 0, sumGz = 0;
 float gyroBiasZ = 0, referenceAx = 0, referenceAy = 0, referenceAz = 1;
-uint32_t lastImuMs = 0, lastDrawMs = 0, lastTouchMs = 0, lastCalibrationSampleMs = 0;
+uint32_t lastImuMs = 0, lastDrawMs = 0, lastTouchMs = 0, lastCalibrationSampleMs = 0, lastNotifyMs = 0;
 
 class ServerCallbacks : public BLEServerCallbacks {
   void onConnect(BLEServer *) override { bleConnected = true; }
@@ -244,6 +244,24 @@ static void parsePacket(const String &packet) {
   }
   nav.received=true; nav.lastPacketMs=millis();
 }
+static void notifyImu() {
+  if (!bleConnected || navCharacteristic == nullptr || millis() - lastNotifyMs < 50) return;
+  lastNotifyMs = millis();
+  JsonDocument doc;
+  doc["v"] = 2;
+  doc["type"] = "imu";
+  doc["online"] = motion.online;
+  doc["calibrated"] = calibrationValid;
+  doc["lean"] = motion.filteredLeanDeg;
+  doc["ax"] = motion.ax; doc["ay"] = motion.ay; doc["az"] = motion.az;
+  doc["gx"] = motion.gx; doc["gy"] = motion.gy; doc["gz"] = motion.gz;
+  char payload[256];
+  size_t length = serializeJson(doc, payload, sizeof(payload));
+  if (length > 0 && length < sizeof(payload)) {
+    navCharacteristic->setValue((uint8_t*)payload, length);
+    navCharacteristic->notify();
+  }
+}
 static void processPacket() {
   char localPacket[1024] = {0};
   portENTER_CRITICAL(&packetMux);
@@ -288,7 +306,7 @@ void setup() {
   initBluetooth(); Serial.println("BLE advertising as GPXMotoNAV-ESP32"); delay(500); renderPage();
 }
 void loop() {
-  updateImu(); processPacket(); handleTouch();
+  updateImu(); notifyImu(); processPacket(); handleTouch();
   if(currentPage==PAGE_TELEMETRY && millis()-lastDrawMs>250) { renderPage(); lastDrawMs=millis(); }
   if(currentPage==PAGE_CALIBRATION && calibrationRunning && millis()-lastDrawMs>250) { renderPage(); lastDrawMs=millis(); }
   delay(5);
