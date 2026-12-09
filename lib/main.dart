@@ -560,7 +560,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
                     shape: const CircleBorder(),
                     child: InkWell(
                       customBorder: const CircleBorder(),
-                      onTap: _navigateHome,
+                      onTap: () => _navigateHome(),
                       child: Container(
                         width: 46,
                         height: 46,
