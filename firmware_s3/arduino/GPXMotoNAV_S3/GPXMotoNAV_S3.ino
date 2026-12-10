@@ -230,6 +230,7 @@ static void drawNavigation() {
 
   gfx->fillRect(326,62,114,54,PANEL);
   turnArrow(nav.turnType,383,88);
+  gfx->fillRect(348,115,92,18,PANEL);
   gfx->setTextSize(1); gfx->setTextColor(GOLD); gfx->setCursor(355,119);
   if(nav.imperial && nav.distanceM < 1609) gfx->printf("%d ft",(int)round(nav.distanceM*3.28084f));
   else if(nav.imperial) gfx->printf("%.1f mi",nav.distanceM/1609.344f);
