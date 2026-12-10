@@ -47,11 +47,17 @@ public:
     }
     return _framebuffer != nullptr;
   }
+
+  uint16_t *pixels() { return _framebuffer; }
 };
 
 PsramCanvas *framebuffer = new PsramCanvas(LCD_WIDTH, LCD_HEIGHT, display);
 Arduino_GFX *gfx = nullptr;
 bool framebufferActive = false;
+uint16_t *navStaticLayer = nullptr;
+bool navStaticLayerReady = false;
+static constexpr size_t FRAMEBUFFER_BYTES =
+    (size_t)LCD_WIDTH * (size_t)LCD_HEIGHT * sizeof(uint16_t);
 
 SensorQMI8658 imu;
 TouchDrvCSTXXX touch;
@@ -143,51 +149,113 @@ static void turnArrow(int type, int cx, int cy) {
   gfx->drawLine(cx,cy+24,cx,cy-2,GOLD); gfx->drawLine(cx,cy-2,cx+d*20,cy-2,GOLD);
   gfx->drawLine(cx+d*20,cy-2,cx+d*9,cy-14,GOLD); gfx->drawLine(cx+d*20,cy-2,cx+d*9,cy+10,GOLD);
 }
-static void drawNavigation() {
-  gfx->fillScreen(BLACK); header("RIDE");
+// Fixed navigation chrome is rendered once and kept as a PSRAM snapshot.
+// Each frame restores this clean base, then draws only the moving map and values.
+static void drawNavigationBase() {
+  gfx->fillScreen(BLACK);
+  header("RIDE");
   const int cx=233, cy=232, radius=145;
-  gfx->fillCircle(cx,cy,radius,0x0861); gfx->drawCircle(cx,cy,radius,0x39C7);
+  gfx->fillCircle(cx,cy,radius,0x0861);
+  gfx->drawCircle(cx,cy,radius,0x39C7);
   gfx->drawCircle(cx,cy,radius-2,0x2104);
-  for (uint8_t i=0;i<nav.roadCount;i++) {
-    auto &s=nav.roads[i]; gfx->drawLine(cx+s.x1,cy+s.y1,cx+s.x2,cy+s.y2,ROAD);
-  }
-  for (uint8_t i=1;i<nav.routeCount;i++) {
-    gfx->drawLine(cx+nav.route[i-1].x,cy+nav.route[i-1].y,cx+nav.route[i].x,cy+nav.route[i].y,ROUTE);
-    gfx->drawLine(cx+nav.route[i-1].x+1,cy+nav.route[i-1].y,cx+nav.route[i].x+1,cy+nav.route[i].y,ROUTE);
-  }
-  gfx->fillCircle(cx,cy,7,WHITE); gfx->fillTriangle(cx,cy-17,cx-7,cy+2,cx+7,cy+2,GOLD);
 
   gfx->fillRoundRect(20,58,126,76,14,PANEL);
-  gfx->setTextColor(MUTED); gfx->setTextSize(1); gfx->setCursor(34,70); gfx->print("NEXT IN");
-  char d[18]; const bool longDistance = nav.imperial ? nav.distanceM >= 1609 : nav.distanceM >= 1000;
-  if(nav.imperial) { if(longDistance) snprintf(d,sizeof(d),"%.1f",nav.distanceM/1609.344f); else snprintf(d,sizeof(d),"%d",(int)round(nav.distanceM*3.28084f)); }
-  else { if(longDistance) snprintf(d,sizeof(d),"%.1f",nav.distanceM/1000.0f); else snprintf(d,sizeof(d),"%d",nav.distanceM); }
+  gfx->setTextColor(MUTED); gfx->setTextSize(1);
+  gfx->setCursor(34,70); gfx->print("NEXT IN");
+  gfx->fillRoundRect(320,58,126,76,14,PANEL);
+
+  gfx->fillRoundRect(54,350,154,60,14,PANEL);
+  gfx->setTextSize(1); gfx->setTextColor(MUTED);
+  gfx->setCursor(70,361); gfx->print("SPEED");
+  gfx->setCursor(155,390); gfx->setTextColor(GOLD); gfx->print("km/h");
+
+  gfx->fillRoundRect(258,350,154,60,14,PANEL);
+  gfx->setTextSize(1); gfx->setTextColor(MUTED);
+  gfx->setCursor(274,361); gfx->print("SPEED LIMIT");
+  gfx->setCursor(360,390); gfx->setTextColor(GOLD); gfx->print("km/h");
+  footer();
+}
+
+static void ensureNavigationBase() {
+  if (!framebufferActive || navStaticLayerReady || !framebuffer->pixels()) return;
+  navStaticLayer = (uint16_t *)heap_caps_malloc(
+      FRAMEBUFFER_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!navStaticLayer) {
+    Serial.println("Navigation layer cache unavailable; using buffered full-frame rendering");
+    return;
+  }
+  drawNavigationBase();
+  memcpy(navStaticLayer, framebuffer->pixels(), FRAMEBUFFER_BYTES);
+  navStaticLayerReady = true;
+  Serial.println("Navigation static layer cached in PSRAM");
+}
+
+static void drawNavigation() {
+  ensureNavigationBase();
+  if (navStaticLayerReady) {
+    memcpy(framebuffer->pixels(), navStaticLayer, FRAMEBUFFER_BYTES);
+  } else {
+    drawNavigationBase();
+  }
+
+  const int cx=233, cy=232;
+  for (uint8_t i=0;i<nav.roadCount;i++) {
+    auto &s=nav.roads[i];
+    gfx->drawLine(cx+s.x1,cy+s.y1,cx+s.x2,cy+s.y2,ROAD);
+  }
+  for (uint8_t i=1;i<nav.routeCount;i++) {
+    gfx->drawLine(cx+nav.route[i-1].x,cy+nav.route[i-1].y,
+                  cx+nav.route[i].x,cy+nav.route[i].y,ROUTE);
+    gfx->drawLine(cx+nav.route[i-1].x+1,cy+nav.route[i-1].y,
+                  cx+nav.route[i].x+1,cy+nav.route[i].y,ROUTE);
+  }
+  gfx->fillCircle(cx,cy,7,WHITE);
+  gfx->fillTriangle(cx,cy-17,cx-7,cy+2,cx+7,cy+2,GOLD);
+
+  // Dynamic turn/distance fields are cleared locally, never by clearing the panel.
+  gfx->fillRect(28,84,110,34,PANEL);
+  char d[18];
+  const bool longDistance = nav.imperial ? nav.distanceM >= 1609 : nav.distanceM >= 1000;
+  if(nav.imperial) {
+    if(longDistance) snprintf(d,sizeof(d),"%.1f",nav.distanceM/1609.344f);
+    else snprintf(d,sizeof(d),"%d",(int)round(nav.distanceM*3.28084f));
+  } else {
+    if(longDistance) snprintf(d,sizeof(d),"%.1f",nav.distanceM/1000.0f);
+    else snprintf(d,sizeof(d),"%d",nav.distanceM);
+  }
   gfx->setTextColor(WHITE); gfx->setTextSize(3); gfx->setCursor(34,88); gfx->print(d);
+  gfx->fillRect(28,116,112,15,PANEL);
   gfx->setTextSize(1); gfx->setTextColor(GOLD); gfx->setCursor(34,119);
   gfx->print(nav.imperial ? (longDistance ? "mi" : "ft") : (longDistance ? "km" : "metres"));
 
-  gfx->fillRoundRect(320,58,126,76,14,PANEL); turnArrow(nav.turnType,383,88);
+  gfx->fillRect(326,62,114,54,PANEL);
+  turnArrow(nav.turnType,383,88);
   gfx->setTextSize(1); gfx->setTextColor(GOLD); gfx->setCursor(355,119);
   if(nav.imperial && nav.distanceM < 1609) gfx->printf("%d ft",(int)round(nav.distanceM*3.28084f));
   else if(nav.imperial) gfx->printf("%.1f mi",nav.distanceM/1609.344f);
   else if(nav.distanceM >= 1000) gfx->printf("%.1f km",nav.distanceM/1000.0f);
   else gfx->printf("%d m",nav.distanceM);
 
-  gfx->fillRoundRect(54,350,154,60,14,PANEL);
-  gfx->setTextSize(1); gfx->setTextColor(MUTED); gfx->setCursor(70,361); gfx->print("SPEED");
+  gfx->fillRect(66,374,136,31,PANEL);
   gfx->setTextSize(3); gfx->setTextColor(WHITE); gfx->setCursor(70,377);
   gfx->print(nav.imperial ? (int)round(nav.speedKmh*0.621371f) : nav.speedKmh);
-  gfx->setTextSize(1); gfx->setTextColor(GOLD); gfx->setCursor(155,390); gfx->print(nav.imperial?"mph":"km/h");
+  gfx->setTextSize(1); gfx->setTextColor(GOLD); gfx->setCursor(155,390);
+  gfx->print(nav.imperial?"mph":"km/h");
 
-  gfx->fillRoundRect(258,350,154,60,14,PANEL);
-  gfx->setTextSize(1); gfx->setTextColor(MUTED); gfx->setCursor(274,361); gfx->print("SPEED LIMIT");
-  gfx->setTextSize(3); gfx->setTextColor(nav.speedLimitKmh>=0?WHITE:MUTED); gfx->setCursor(274,377);
-  if(nav.speedLimitKmh<0) gfx->print("--"); else gfx->print(nav.imperial?(int)round(nav.speedLimitKmh*0.621371f):nav.speedLimitKmh);
-  gfx->setTextSize(1); gfx->setTextColor(GOLD); gfx->setCursor(360,390); gfx->print(nav.imperial?"mph":"km/h");
+  gfx->fillRect(270,374,136,31,PANEL);
+  gfx->setTextSize(3); gfx->setTextColor(nav.speedLimitKmh>=0?WHITE:MUTED);
+  gfx->setCursor(274,377);
+  if(nav.speedLimitKmh<0) gfx->print("--");
+  else gfx->print(nav.imperial?(int)round(nav.speedLimitKmh*0.621371f):nav.speedLimitKmh);
+  gfx->setTextSize(1); gfx->setTextColor(GOLD); gfx->setCursor(360,390);
+  gfx->print(nav.imperial?"mph":"km/h");
 
   gfx->fillCircle(420,22,4,bleConnected?GREEN:RED);
-  if(!nav.received || millis()-nav.lastPacketMs>5000) { gfx->setTextSize(1); gfx->setTextColor(MUTED); gfx->setCursor(164,318); gfx->print("WAITING FOR PHONE"); }
-  footer();
+  gfx->fillRect(150,310,170,20,0x0861);
+  if(!nav.received || millis()-nav.lastPacketMs>5000) {
+    gfx->setTextSize(1); gfx->setTextColor(MUTED);
+    gfx->setCursor(164,318); gfx->print("WAITING FOR PHONE");
+  }
 }
 static void drawTelemetry() {
   gfx->fillScreen(BLACK); header("LIVE DATA"); gfx->drawCircle(233,230,142,0x39C7); gfx->drawCircle(233,230,140,0x2104);
