@@ -132,6 +132,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
   DateTime? lastImuUpdate;
   StreamSubscription<Position>? positionStream;
   StreamSubscription<List<ScanResult>>? scanSubscription;
+  StreamSubscription<BluetoothConnectionState>? connectionSubscription;
   Timer? simTimer;
   Timer? searchDebounce;
   Timer? themeTimer;
@@ -269,6 +270,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     navSendTimer?.cancel();
     searchDebounce?.cancel();
     scanSubscription?.cancel();
+    connectionSubscription?.cancel();
     imuSubscription?.cancel();
     positionStream?.cancel();
     searchFocusNode.dispose();
