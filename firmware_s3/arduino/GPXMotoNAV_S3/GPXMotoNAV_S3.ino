@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include <esp_heap_caps.h>
 #include <string>
 #include <cstring>
 #include <Wire.h>
@@ -26,8 +27,31 @@ static constexpr uint16_t RED = 0xF986, ROAD = 0x4208, ROUTE = 0x5FEF;
 
 Arduino_DataBus *displayBus = new Arduino_ESP32QSPI(
   LCD_CS, LCD_SCLK, LCD_SDIO0, LCD_SDIO1, LCD_SDIO2, LCD_SDIO3);
-Arduino_CO5300 *gfx = new Arduino_CO5300(
+Arduino_CO5300 *display = new Arduino_CO5300(
   displayBus, LCD_RESET, 0, LCD_WIDTH, LCD_HEIGHT, 6, 0, 0, 0);
+
+// The 466x466 RGB565 frame is rendered in PSRAM, then flushed as one image.
+// This prevents the visible clear-and-redraw flicker of direct-to-panel drawing.
+class PsramCanvas : public Arduino_Canvas {
+public:
+  using Arduino_Canvas::Arduino_Canvas;
+
+  bool begin(int32_t speed = GFX_NOT_DEFINED) override {
+    if ((speed != GFX_SKIP_OUTPUT_BEGIN) && _output && !_output->begin(speed)) {
+      return false;
+    }
+    if (!_framebuffer) {
+      const size_t bytes = (size_t)_width * (size_t)_height * sizeof(uint16_t);
+      _framebuffer = (uint16_t *)heap_caps_malloc(
+          bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    }
+    return _framebuffer != nullptr;
+  }
+};
+
+PsramCanvas *framebuffer = new PsramCanvas(LCD_WIDTH, LCD_HEIGHT, display);
+Arduino_GFX *gfx = nullptr;
+bool framebufferActive = false;
 
 SensorQMI8658 imu;
 TouchDrvCSTXXX touch;
@@ -47,6 +71,14 @@ struct NavState {
   Segment2 roads[10]; uint8_t roadCount = 0;
   uint32_t lastPacketMs = 0;
 } nav;
+NavState navTarget;
+NavState navFrom;
+bool navAnimating = false;
+uint32_t navAnimationStartMs = 0;
+uint32_t navAnimationDurationMs = 250;
+uint32_t lastNavFrameMs = 0;
+uint32_t lastPacketReceivedMs = 0;
+
 struct ImuState {
   float ax = 0, ay = 0, az = 1, gx = 0, gy = 0, gz = 0;
   float filteredLeanDeg = 0;
@@ -184,6 +216,8 @@ static void drawCalibration() {
 }
 static void renderPage() {
   if(currentPage==PAGE_NAV) drawNavigation(); else if(currentPage==PAGE_TELEMETRY) drawTelemetry(); else drawCalibration();
+  // The panel only receives the completed raster frame; never expose the clear phase.
+  if (gfx) gfx->flush();
 }
 static void setPage(Page p) { currentPage=p; renderPage(); }
 
@@ -231,18 +265,74 @@ static void updateImu() {
 static void parsePacket(const String &packet) {
   JsonDocument doc; auto err=deserializeJson(doc,packet);
   if(err) { Serial.printf("BLE JSON error: %s\n",err.c_str()); return; }
-  nav.distanceM=doc["d"]|0; nav.turnType=doc["t"]|0; nav.remainingKm=doc["r"]|0.0f;
-  nav.speedKmh=doc["s"]|0; nav.imperial=(doc["u"]|0)==1; nav.speedLimitKmh=doc["l"]|-1; nav.heading=doc["h"]|0.0f;
-  nav.routeCount=0; nav.roadCount=0;
+
+  NavState incoming = navTarget;
+  incoming.distanceM=doc["d"]|0; incoming.turnType=doc["t"]|0; incoming.remainingKm=doc["r"]|0.0f;
+  incoming.speedKmh=doc["s"]|0; incoming.imperial=(doc["u"]|0)==1; incoming.speedLimitKmh=doc["l"]|-1; incoming.heading=doc["h"]|0.0f;
+  incoming.routeCount=0; incoming.roadCount=0;
   for(JsonVariantConst v:doc["p"].as<JsonArrayConst>()) {
-    if(nav.routeCount>=10) break; JsonArrayConst xy=v.as<JsonArrayConst>(); if(xy.size()<2) continue;
-    nav.route[nav.routeCount++]={(int16_t)constrain((int)(xy[0]|0),-165,165),(int16_t)constrain((int)(xy[1]|0),-140,50)};
+    if(incoming.routeCount>=10) break; JsonArrayConst xy=v.as<JsonArrayConst>(); if(xy.size()<2) continue;
+    incoming.route[incoming.routeCount++]={(int16_t)constrain((int)(xy[0]|0),-165,165),(int16_t)constrain((int)(xy[1]|0),-140,50)};
   }
   for(JsonVariantConst v:doc["b"].as<JsonArrayConst>()) {
-    if(nav.roadCount>=10) break; JsonArrayConst xy=v.as<JsonArrayConst>(); if(xy.size()<4) continue;
-    nav.roads[nav.roadCount++]={(int16_t)constrain((int)(xy[0]|0),-170,170),(int16_t)constrain((int)(xy[1]|0),-140,50),(int16_t)constrain((int)(xy[2]|0),-170,170),(int16_t)constrain((int)(xy[3]|0),-140,50)};
+    if(incoming.roadCount>=10) break; JsonArrayConst xy=v.as<JsonArrayConst>(); if(xy.size()<4) continue;
+    incoming.roads[incoming.roadCount++]={(int16_t)constrain((int)(xy[0]|0),-170,170),(int16_t)constrain((int)(xy[1]|0),-140,50),(int16_t)constrain((int)(xy[2]|0),-170,170),(int16_t)constrain((int)(xy[3]|0),-140,50)};
   }
-  nav.received=true; nav.lastPacketMs=millis();
+
+  const uint32_t now = millis();
+  incoming.received = true;
+  incoming.lastPacketMs = now;
+  navFrom = nav;
+  navTarget = incoming;
+  const uint32_t elapsed = lastPacketReceivedMs ? now - lastPacketReceivedMs : 250;
+  navAnimationDurationMs = constrain(elapsed, (uint32_t)180, (uint32_t)1000);
+  navAnimationStartMs = now;
+  lastPacketReceivedMs = now;
+  navAnimating = true;
+}
+
+static void updateNavAnimation() {
+  if (!navAnimating) return;
+  const uint32_t now = millis();
+  float t = (float)(now - navAnimationStartMs) / (float)navAnimationDurationMs;
+  if (t >= 1.0f) {
+    nav = navTarget;
+    navAnimating = false;
+  } else {
+    auto lerpFloat = [t](float a, float b) { return a + (b - a) * t; };
+    auto lerpInt = [&lerpFloat](int a, int b) { return (int)lroundf(lerpFloat((float)a, (float)b)); };
+    nav.distanceM = lerpInt(navFrom.distanceM, navTarget.distanceM);
+    nav.speedKmh = lerpInt(navFrom.speedKmh, navTarget.speedKmh);
+    nav.remainingKm = lerpFloat(navFrom.remainingKm, navTarget.remainingKm);
+    nav.heading = lerpFloat(navFrom.heading, navTarget.heading);
+    nav.turnType = (t < 0.65f) ? navFrom.turnType : navTarget.turnType;
+    nav.speedLimitKmh = navTarget.speedLimitKmh;
+    nav.imperial = navTarget.imperial;
+    nav.received = navTarget.received;
+    nav.lastPacketMs = navTarget.lastPacketMs;
+
+    nav.routeCount = navTarget.routeCount;
+    for (uint8_t i = 0; i < nav.routeCount; ++i) {
+      if (i < navFrom.routeCount) {
+        nav.route[i].x = (int16_t)lerpInt(navFrom.route[i].x, navTarget.route[i].x);
+        nav.route[i].y = (int16_t)lerpInt(navFrom.route[i].y, navTarget.route[i].y);
+      } else {
+        nav.route[i] = navTarget.route[i];
+      }
+    }
+    nav.roadCount = navTarget.roadCount;
+    for (uint8_t i = 0; i < nav.roadCount; ++i) {
+      if (i < navFrom.roadCount) {
+        nav.roads[i].x1 = (int16_t)lerpInt(navFrom.roads[i].x1, navTarget.roads[i].x1);
+        nav.roads[i].y1 = (int16_t)lerpInt(navFrom.roads[i].y1, navTarget.roads[i].y1);
+        nav.roads[i].x2 = (int16_t)lerpInt(navFrom.roads[i].x2, navTarget.roads[i].x2);
+        nav.roads[i].y2 = (int16_t)lerpInt(navFrom.roads[i].y2, navTarget.roads[i].y2);
+      } else {
+        nav.roads[i] = navTarget.roads[i];
+      }
+    }
+  }
+  if (currentPage == PAGE_NAV) renderPage();
 }
 static void notifyImu() {
   if (!bleConnected || navCharacteristic == nullptr || millis() - lastNotifyMs < 50) return;
@@ -267,7 +357,7 @@ static void processPacket() {
   portENTER_CRITICAL(&packetMux);
   if(packetPending) { memcpy(localPacket, pendingPacket, sizeof(localPacket)); pendingPacket[0] = '\0'; packetPending = false; }
   portEXIT_CRITICAL(&packetMux);
-  if(localPacket[0]) { parsePacket(String(localPacket)); if(currentPage==PAGE_NAV) renderPage(); }
+  if(localPacket[0]) parsePacket(String(localPacket));
 }
 static void handleTouch() {
   if(!touchIRQ || millis()-lastTouchMs<250) return; touchIRQ=false; lastTouchMs=millis();
@@ -287,7 +377,17 @@ static void initBluetooth() {
 void setup() {
   Serial.begin(115200); delay(150); Serial.println("\nGPXMotoNAV S3 boot");
   Wire.begin(IIC_SDA,IIC_SCL); pinMode(TP_RESET,OUTPUT); digitalWrite(TP_RESET,LOW); delay(30); digitalWrite(TP_RESET,HIGH); delay(80);
-  gfx->begin(); gfx->setBrightness(180); gfx->fillScreen(BLACK); centered("GPX motoNAV",190,3,GOLD); centered("S3 INITIALISING",235,1,MUTED);
+  framebufferActive = framebuffer->begin();
+  if (framebufferActive) {
+    gfx = framebuffer;
+    Serial.printf("PSRAM framebuffer ready: %u bytes\n", (unsigned)(LCD_WIDTH * LCD_HEIGHT * 2));
+  } else {
+    display->begin();
+    gfx = display;
+    Serial.println("PSRAM framebuffer unavailable; direct-render fallback active");
+  }
+  display->setBrightness(180);
+  gfx->fillScreen(BLACK); centered("GPX motoNAV",190,3,GOLD); centered("S3 INITIALISING",235,1,MUTED);
 
   touch.setPins(TP_RESET,TP_INT); bool touchOK=touch.begin(Wire,0x5A,IIC_SDA,IIC_SCL);
   if(touchOK) { touch.setMaxCoordinates(466,466); touch.setMirrorXY(true,true); attachInterrupt(TP_INT,[](){touchIRQ=true;},FALLING); Serial.println("Touch OK"); }
@@ -307,6 +407,10 @@ void setup() {
 }
 void loop() {
   updateImu(); notifyImu(); processPacket(); handleTouch();
+  if (currentPage == PAGE_NAV && navAnimating && millis() - lastNavFrameMs >= 33) {
+    lastNavFrameMs = millis();
+    updateNavAnimation();
+  }
   if(currentPage==PAGE_TELEMETRY && millis()-lastDrawMs>250) { renderPage(); lastDrawMs=millis(); }
   if(currentPage==PAGE_CALIBRATION && calibrationRunning && millis()-lastDrawMs>250) { renderPage(); lastDrawMs=millis(); }
   delay(5);
