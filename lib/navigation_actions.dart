@@ -3,6 +3,34 @@ part of 'main.dart';
 extension _NavigationActions on _MotoNavScreenState {
   Future<void> _updateNavigationAndSend() async {
     if (routePoints.isEmpty) return;
+    if (isSendingNavigation) {
+      navUpdateQueued = true;
+      return;
+    }
+    if (navSendTimer?.isActive ?? false) {
+      navUpdateQueued = true;
+      return;
+    }
+
+    // Coalesce high-rate GPS callbacks. The S3 interpolates each fresh frame,
+    // so sending more than 10 navigation packets per second only adds BLE load.
+    navSendTimer = Timer(const Duration(milliseconds: 100), () async {
+      navSendTimer = null;
+      isSendingNavigation = true;
+      try {
+        await _performNavigationAndSend();
+      } finally {
+        isSendingNavigation = false;
+        if (navUpdateQueued) {
+          navUpdateQueued = false;
+          _updateNavigationAndSend();
+        }
+      }
+    });
+  }
+
+  Future<void> _performNavigationAndSend() async {
+    if (routePoints.isEmpty) return;
 
     int closestIdx = 0;
     double minDist = double.infinity;
