@@ -83,6 +83,8 @@ bool navAnimating = false;
 uint32_t navAnimationStartMs = 0;
 uint32_t navAnimationDurationMs = 250;
 uint32_t lastNavFrameMs = 0;
+bool lastRenderedBleConnected = false;
+bool lastRenderedNavWaiting = true;
 uint32_t lastPacketReceivedMs = 0;
 
 struct ImuState {
@@ -95,7 +97,7 @@ volatile bool touchIRQ = false;
 portMUX_TYPE packetMux = portMUX_INITIALIZER_UNLOCKED;
 char pendingPacket[1024] = {0};
 bool packetPending = false;
-bool bleConnected = false;
+volatile bool bleConnected = false;
 bool calibrationRunning = false, calibrationValid = false, calibrationUnstable = false;
 uint16_t calibrationSamples = 0;
 static constexpr uint16_t CALIBRATION_REQUIRED = 200;
@@ -253,10 +255,13 @@ static void drawNavigation() {
 
   gfx->fillCircle(420,22,4,bleConnected?GREEN:RED);
   gfx->fillRect(150,310,170,20,0x0861);
-  if(!nav.received || millis()-nav.lastPacketMs>5000) {
+  const bool waitingForPhone = !nav.received || millis()-nav.lastPacketMs>5000;
+  if(waitingForPhone) {
     gfx->setTextSize(1); gfx->setTextColor(MUTED);
     gfx->setCursor(164,318); gfx->print("WAITING FOR PHONE");
   }
+  lastRenderedBleConnected = bleConnected;
+  lastRenderedNavWaiting = waitingForPhone;
 }
 static void drawTelemetry() {
   gfx->fillScreen(BLACK); header("LIVE DATA"); gfx->drawCircle(233,230,142,0x39C7); gfx->drawCircle(233,230,140,0x2104);
@@ -476,6 +481,12 @@ void setup() {
 }
 void loop() {
   updateImu(); notifyImu(); processPacket(); handleTouch();
+  if (currentPage == PAGE_NAV) {
+    const bool waitingForPhone = !nav.received || millis() - nav.lastPacketMs > 5000;
+    if (lastRenderedBleConnected != bleConnected || lastRenderedNavWaiting != waitingForPhone) {
+      renderPage();
+    }
+  }
   if (currentPage == PAGE_NAV && navAnimating && millis() - lastNavFrameMs >= 33) {
     lastNavFrameMs = millis();
     updateNavAnimation();
