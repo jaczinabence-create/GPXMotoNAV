@@ -285,7 +285,7 @@ static void parsePacket(const String &packet) {
   navFrom = nav;
   navTarget = incoming;
   const uint32_t elapsed = lastPacketReceivedMs ? now - lastPacketReceivedMs : 250;
-  navAnimationDurationMs = constrain(elapsed, (uint32_t)180, (uint32_t)1000);
+  navAnimationDurationMs = constrain(elapsed, (uint32_t)80, (uint32_t)1000);
   navAnimationStartMs = now;
   lastPacketReceivedMs = now;
   navAnimating = true;
