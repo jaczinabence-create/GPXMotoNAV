@@ -7,18 +7,20 @@ extension _BluetoothActions on _MotoNavScreenState {
       final decoded = utf8.decode(bytes, allowMalformed: true);
       final packet = jsonDecode(decoded);
       if (packet is! Map || packet['type'] != 'imu' || !mounted) return;
-      setState(() {
-        imuOnline = packet['online'] == true;
-        imuCalibrated = packet['calibrated'] == true;
-        imuLeanAngleDeg = (packet['lean'] as num?)?.toDouble() ?? 0.0;
-        imuAx = (packet['ax'] as num?)?.toDouble() ?? 0.0;
-        imuAy = (packet['ay'] as num?)?.toDouble() ?? 0.0;
-        imuAz = (packet['az'] as num?)?.toDouble() ?? 0.0;
-        imuGx = (packet['gx'] as num?)?.toDouble() ?? 0.0;
-        imuGy = (packet['gy'] as num?)?.toDouble() ?? 0.0;
-        imuGz = (packet['gz'] as num?)?.toDouble() ?? 0.0;
-        lastImuUpdate = DateTime.now();
-      });
+      // Keep the 20 Hz IMU stream out of the map widget's rebuild cycle.
+      // The latest values remain available for trip logging even when telemetry
+      // is not the selected page.
+      imuOnline = packet['online'] == true;
+      imuCalibrated = packet['calibrated'] == true;
+      imuLeanAngleDeg = (packet['lean'] as num?)?.toDouble() ?? 0.0;
+      imuAx = (packet['ax'] as num?)?.toDouble() ?? 0.0;
+      imuAy = (packet['ay'] as num?)?.toDouble() ?? 0.0;
+      imuAz = (packet['az'] as num?)?.toDouble() ?? 0.0;
+      imuGx = (packet['gx'] as num?)?.toDouble() ?? 0.0;
+      imuGy = (packet['gy'] as num?)?.toDouble() ?? 0.0;
+      imuGz = (packet['gz'] as num?)?.toDouble() ?? 0.0;
+      lastImuUpdate = DateTime.now();
+      if (selectedTab == 2) setState(() {});
     } catch (_) {}
   }
 
