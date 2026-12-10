@@ -136,6 +136,9 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
   Timer? searchDebounce;
   Timer? themeTimer;
   Timer? tripSaveTimer;
+  Timer? navSendTimer;
+  bool isSendingNavigation = false;
+  bool navUpdateQueued = false;
 
   String lang = 'hu';
   String mapMode = 'auto';
@@ -263,6 +266,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     simTimer?.cancel();
     themeTimer?.cancel();
     tripSaveTimer?.cancel();
+    navSendTimer?.cancel();
     searchDebounce?.cancel();
     scanSubscription?.cancel();
     imuSubscription?.cancel();
