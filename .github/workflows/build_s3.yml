@@ -33,7 +33,7 @@ jobs:
         run: |
           mkdir -p build
           arduino-cli compile \
-            --fqbn "esp32:esp32:esp32s3:FlashSize=16M,PartitionScheme=app3M_fat9M_16MB" \
+            --fqbn "esp32:esp32:esp32s3:PSRAM=opi,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB" \
             --libraries waveshare-board/examples/arduino/libraries \
             --output-dir build \
             firmware_s3/arduino/GPXMotoNAV_S3
