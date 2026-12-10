@@ -54,6 +54,16 @@ extension _BluetoothActions on _MotoNavScreenState {
           try {
             await r.device.connect(autoConnect: false);
             connectedDevice = r.device;
+            await connectionSubscription?.cancel();
+            connectionSubscription = r.device.connectionState.listen((state) {
+              if (state != BluetoothConnectionState.disconnected || !mounted) return;
+              imuSubscription?.cancel();
+              imuSubscription = null;
+              connectedDevice = null;
+              navCharacteristic = null;
+              isConnecting = false;
+              setState(() => bleStatus = t('disconnected'));
+            });
             try {
               await r.device.requestMtu(512);
             } catch (_) {}
@@ -82,6 +92,9 @@ extension _BluetoothActions on _MotoNavScreenState {
             }
           } catch (_) {
             connectedDevice = null;
+            navCharacteristic = null;
+            await connectionSubscription?.cancel();
+            connectionSubscription = null;
           } finally {
             isConnecting = false;
           }
