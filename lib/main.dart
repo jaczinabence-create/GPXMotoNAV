@@ -184,6 +184,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
   List<List<LatLng>> cachedNearbyWays = [];
   LatLng? lastWaysFetchPos;
   bool isFetchingWays = false;
+  DateTime? lastWaysFetchAt;
 
   bool isSimulating = false;
   bool isConnecting = false;
