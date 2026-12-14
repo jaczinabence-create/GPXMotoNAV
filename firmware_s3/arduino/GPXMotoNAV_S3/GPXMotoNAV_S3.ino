@@ -74,7 +74,7 @@ struct NavState {
   float remainingKm = 0, heading = 0;
   bool imperial = false, received = false;
   Point2 route[10]; uint8_t routeCount = 0;
-  Segment2 roads[10]; uint8_t roadCount = 0;
+  Segment2 roads[16]; uint8_t roadCount = 0;
   uint32_t lastPacketMs = 0;
 } nav;
 NavState navTarget;
@@ -158,21 +158,14 @@ static void turnArrow(int type, int cx, int cy) {
 // Each frame restores this clean base, then draws only the moving map and values.
 static void drawNavigationBase() {
   gfx->fillScreen(BLACK);
-  header("RIDE");
+  // Navigation is intentionally chrome-free: reclaim the header strip.
   // The navigation map uses the entire 466x466 square framebuffer.
   // The physical AMOLED is round; its black corners naturally disappear into the bezel.
   // Keep the map background pure black and avoid an inset circular map window.
 
   // Compact, complete manoeuvre panels above the map.
-  gfx->fillRoundRect(80,58,148,72,14,PANEL);
-  gfx->setTextColor(MUTED); gfx->setTextSize(1);
-  gfx->setCursor(91,66); gfx->print("DISTANCE TO TURN");
-  gfx->fillRoundRect(238,58,148,72,14,PANEL);
+  // Values are drawn directly over the black map; no opaque info cards.
 
-  // Large live speed and a road-sign style speed limit.
-  gfx->fillRoundRect(48,365,160,55,12,PANEL);
-  gfx->fillRoundRect(258,365,160,55,12,PANEL);
-  footer();
 }
 
 static void ensureNavigationBase() {
@@ -213,7 +206,6 @@ static void drawNavigation() {
   gfx->fillTriangle(cx,cy-21,cx-9,cy+4,cx+9,cy+4,GOLD);
 
   // Dynamic turn/distance fields are cleared locally, never by clearing the panel.
-  gfx->fillRoundRect(80,58,148,72,14,PANEL);
   gfx->setTextColor(MUTED); gfx->setTextSize(1);
   gfx->setCursor(91,66); gfx->print("DISTANCE TO TURN");
   char d[18];
@@ -233,16 +225,13 @@ static void drawNavigation() {
   gfx->getTextBounds(distanceUnit,0,0,&dx,&dy,&dw,&dh);
   gfx->setCursor(80+(148-(int)dw)/2,116); gfx->print(distanceUnit);
 
-  gfx->fillRoundRect(238,58,148,72,14,PANEL);
   turnArrow(nav.turnType,312,85);
-  gfx->fillRect(244,111,136,14,PANEL);
   gfx->setTextSize(1); gfx->setTextColor(GOLD); gfx->setCursor(252,114);
   if(nav.imperial && nav.distanceM < 1609) gfx->printf("%d ft",(int)round(nav.distanceM*3.28084f));
   else if(nav.imperial) gfx->printf("%.1f mi",nav.distanceM/1609.344f);
   else if(nav.distanceM >= 1000) gfx->printf("%.1f km",nav.distanceM/1000.0f);
   else gfx->printf("%d m",nav.distanceM);
 
-  gfx->fillRoundRect(48,365,160,55,12,PANEL);
   char speedText[8]; snprintf(speedText,sizeof(speedText),"%d",nav.imperial?(int)round(nav.speedKmh*0.621371f):nav.speedKmh);
   gfx->setTextSize(4); gfx->setTextColor(WHITE);
   int16_t sx,sy; uint16_t sw,sh; gfx->getTextBounds(speedText,0,0,&sx,&sy,&sw,&sh);
@@ -252,7 +241,6 @@ static void drawNavigation() {
   gfx->setCursor(48+(160-(int)sw)/2,405); gfx->print(nav.imperial?"mph":"km/h");
 
   // UK-style speed-limit sign: white face, red border, large black number.
-  gfx->fillRoundRect(258,365,160,55,12,PANEL);
   gfx->fillCircle(338,392,27,0xF800);
   gfx->fillCircle(338,392,21,WHITE);
   gfx->setTextColor(BLACK); gfx->setTextSize(3);
@@ -264,7 +252,6 @@ static void drawNavigation() {
   }
 
   gfx->fillCircle(420,22,4,bleConnected?GREEN:RED);
-  gfx->fillRect(150,310,170,20,0x0861);
   const bool waitingForPhone = !nav.received || millis()-nav.lastPacketMs>5000;
   if(waitingForPhone) {
     gfx->setTextSize(1); gfx->setTextColor(MUTED);
@@ -367,7 +354,7 @@ static void parsePacket(const String &packet) {
     incoming.route[incoming.routeCount++]={(int16_t)constrain((int)(xy[0]|0),-205,205),(int16_t)constrain((int)(xy[1]|0),-180,160)};
   }
   for(JsonVariantConst v:doc["b"].as<JsonArrayConst>()) {
-    if(incoming.roadCount>=10) break; JsonArrayConst xy=v.as<JsonArrayConst>(); if(xy.size()<4) continue;
+    if(incoming.roadCount>=16) break; JsonArrayConst xy=v.as<JsonArrayConst>(); if(xy.size()<4) continue;
     incoming.roads[incoming.roadCount++]={(int16_t)constrain((int)(xy[0]|0),-205,205),(int16_t)constrain((int)(xy[1]|0),-180,160),(int16_t)constrain((int)(xy[2]|0),-205,205),(int16_t)constrain((int)(xy[3]|0),-180,160)};
   }
 
