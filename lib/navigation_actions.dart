@@ -207,7 +207,7 @@ extension _NavigationActions on _MotoNavScreenState {
     final double rad = -headingDeg * pi / 180.0;
     final double cosA = cos(rad), sinA = sin(rad);
     final double scale = 175.0 / viewRadiusMeters;
-    final candidates = <({double distance, List<int> segment})>[];
+    final candidates = <({double distance, int wayIndex, List<int> segment})>[];
 
     List<double> project(LatLng point) {
       final dx = (point.longitude - userPos.longitude) * metersPerLon;
@@ -242,7 +242,8 @@ extension _NavigationActions on _MotoNavScreenState {
         x1 + t1 * dx, y1 + t1 * dy];
     }
 
-    for (final way in ways) {
+    for (var wayIndex = 0; wayIndex < ways.length; wayIndex++) {
+      final way = ways[wayIndex];
       for (var i = 0; i < way.length - 1; i++) {
         final a = project(way[i]), b = project(way[i + 1]);
         final line = clip(a[0], a[1], b[0], b[1]);
@@ -250,12 +251,23 @@ extension _NavigationActions on _MotoNavScreenState {
         final length = (line[2] - line[0]).abs() + (line[3] - line[1]).abs();
         if (length < 3.0) continue;
         final mx = (line[0] + line[2]) / 2, my = (line[1] + line[3]) / 2;
-        candidates.add((distance: mx * mx + my * my, segment: [
+        candidates.add((distance: mx * mx + my * my, wayIndex: wayIndex, segment: [
           line[0].round(), line[1].round(), line[2].round(), line[3].round()
         ]));
       }
     }
     candidates.sort((a, b) => a.distance.compareTo(b.distance));
-    return candidates.take(16).map((item) => item.segment).toList();
+    // A dense OSM way can contain dozens of tiny segments. Limit each way's
+    // contribution so one nearby road cannot crowd every cross street out.
+    final perWay = <int, int>{};
+    final selected = <List<int>>[];
+    for (final item in candidates) {
+      final count = perWay[item.wayIndex] ?? 0;
+      if (count >= 4) continue;
+      perWay[item.wayIndex] = count + 1;
+      selected.add(item.segment);
+      if (selected.length >= 16) break;
+    }
+    return selected;
   }
 }
