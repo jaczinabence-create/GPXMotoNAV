@@ -19,6 +19,7 @@ class _StartupScreenState extends State<StartupScreen>
   late final AnimationController _controller;
 
   static const _gold = Color(0xFFD4AF37);
+  static const _brightGold = Color(0xFFFFE7A0);
   static const _background = Color(0xFF08090B);
   static const _tagline = 'RIDE  •  EXPLORE  •  NAVIGATE';
 
@@ -27,10 +28,10 @@ class _StartupScreenState extends State<StartupScreen>
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 2800),
+      duration: const Duration(milliseconds: 3300),
     )..addStatusListener((status) {
         if (status == AnimationStatus.completed) {
-          Future<void>.delayed(const Duration(milliseconds: 450), () {
+          Future<void>.delayed(const Duration(milliseconds: 500), () {
             if (!mounted) return;
             Navigator.of(context).pushReplacement(
               PageRouteBuilder<void>(
@@ -40,7 +41,7 @@ class _StartupScreenState extends State<StartupScreen>
                     (context, animation, secondaryAnimation, child) {
                   return FadeTransition(opacity: animation, child: child);
                 },
-                transitionDuration: const Duration(milliseconds: 550),
+                transitionDuration: const Duration(milliseconds: 600),
               ),
             );
           });
@@ -55,7 +56,54 @@ class _StartupScreenState extends State<StartupScreen>
     super.dispose();
   }
 
-  double _clamp(double value) => value.clamp(0.0, 1.0).toDouble();
+  double _unit(double value) => value.clamp(0.0, 1.0).toDouble();
+
+  double _reveal(int index, int count, double start, double end) {
+    final slot = (end - start) / count;
+    final from = start + slot * index;
+    return Curves.easeOutCubic.transform(
+      _unit((_controller.value - from) / (slot * 1.65)),
+    );
+  }
+
+  Widget _letters(
+    String value, {
+    required Color color,
+    required double fontSize,
+    required double start,
+    required double end,
+    required double spacing,
+    FontWeight weight = FontWeight.w800,
+  }) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: List.generate(value.length, (index) {
+        final reveal = _reveal(index, value.length, start, end);
+        return Opacity(
+          opacity: reveal,
+          child: Transform.translate(
+            offset: Offset(0, (1 - reveal) * 9),
+            child: Text(
+              value[index],
+              style: TextStyle(
+                color: color,
+                fontSize: fontSize,
+                height: 1,
+                fontWeight: weight,
+                letterSpacing: spacing,
+                shadows: [
+                  Shadow(
+                    color: _gold.withOpacity(0.25 * reveal),
+                    blurRadius: 15,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      }),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -66,83 +114,130 @@ class _StartupScreenState extends State<StartupScreen>
           child: AnimatedBuilder(
             animation: _controller,
             builder: (context, child) {
-              final progress = Curves.easeInOutCubic.transform(
-                _clamp(_controller.value / 0.78),
+              final lineProgress = Curves.easeInOutCubic.transform(
+                _unit((_controller.value - 0.34) / 0.28),
               );
-              final glowOpacity = _clamp(
-                (_controller.value - 0.48) / 0.22,
+              final taglineProgress = _unit(
+                (_controller.value - 0.70) / 0.12,
               );
+              final glow = _unit((_controller.value - 0.48) / 0.2);
+
               return Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 22),
+                padding: const EdgeInsets.symmetric(horizontal: 18),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    SizedBox(
-                      width: double.infinity,
-                      child: ShaderMask(
-                        blendMode: BlendMode.dstIn,
-                        shaderCallback: (bounds) {
-                          final edge = progress.clamp(0.015, 1.0);
-                          final softEdge = (edge + 0.075).clamp(0.0, 1.0);
-                          return LinearGradient(
-                            begin: Alignment.centerLeft,
-                            end: Alignment.centerRight,
-                            colors: const [
-                              Colors.white,
-                              Colors.white,
-                              Colors.transparent,
-                              Colors.transparent,
-                            ],
-                            stops: [0.0, edge, softEdge, 1.0],
-                          ).createShader(bounds);
-                        },
-                        child: Image.asset(
-                          'assets/icon.png',
-                          fit: BoxFit.contain,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 26),
-                    Opacity(
-                      opacity: glowOpacity,
-                      child: Container(
-                        height: 1,
-                        width: 190,
-                        decoration: BoxDecoration(
+                    // The logo is real text, revealed character by character.
+                    // No bitmap is used, so the background never has to be removed.
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                      textBaseline: TextBaseline.alphabetic,
+                      children: [
+                        _letters(
+                          'GPX',
                           color: _gold,
-                          boxShadow: [
-                            BoxShadow(
-                              color: _gold.withOpacity(0.75),
-                              blurRadius: 16,
-                              spreadRadius: 1,
-                            ),
-                          ],
+                          fontSize: 52,
+                          start: 0.08,
+                          end: 0.39,
+                          spacing: 2.2,
                         ),
+                        const SizedBox(width: 8),
+                        _letters(
+                          'motoNAV',
+                          color: const Color(0xFFE9E9E9),
+                          fontSize: 35,
+                          start: 0.28,
+                          end: 0.66,
+                          spacing: 0.2,
+                          weight: FontWeight.w700,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 25),
+                    SizedBox(
+                      width: 260,
+                      height: 3,
+                      child: Stack(
+                        alignment: Alignment.centerLeft,
+                        children: [
+                          Container(
+                            height: 1,
+                            decoration: BoxDecoration(
+                              color: _gold.withOpacity(0.16),
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          ),
+                          FractionallySizedBox(
+                            widthFactor: lineProgress,
+                            child: Container(
+                              height: 2,
+                              decoration: BoxDecoration(
+                                gradient: const LinearGradient(
+                                  colors: [
+                                    Color(0xFF80621B),
+                                    _brightGold,
+                                    _gold,
+                                  ],
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: _gold.withOpacity(0.75 * glow),
+                                    blurRadius: 12,
+                                    spreadRadius: 1,
+                                  ),
+                                ],
+                                borderRadius: BorderRadius.circular(2),
+                              ),
+                            ),
+                          ),
+                          if (lineProgress > 0 && lineProgress < 1)
+                            Positioned(
+                              left: 260 * lineProgress - 4,
+                              child: Container(
+                                width: 8,
+                                height: 8,
+                                decoration: BoxDecoration(
+                                  color: _brightGold,
+                                  shape: BoxShape.circle,
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: _gold.withOpacity(0.9),
+                                      blurRadius: 10,
+                                      spreadRadius: 2,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                     ),
                     const SizedBox(height: 20),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: List.generate(_tagline.length, (index) {
-                        final start = 0.62 + index * 0.008;
-                        final opacity = Curves.easeOut.transform(
-                          _clamp((_controller.value - start) / 0.16),
-                        );
-                        return Opacity(
-                          opacity: opacity,
-                          child: Text(
-                            _tagline[index],
-                            style: TextStyle(
-                              color: index.isEven
-                                  ? Colors.white70
-                                  : _gold,
-                              fontSize: 10,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: 1.3,
+                    Opacity(
+                      opacity: taglineProgress,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: List.generate(_tagline.length, (index) {
+                          final local = _unit(
+                            (taglineProgress * _tagline.length - index) * 1.4,
+                          );
+                          return Opacity(
+                            opacity: local,
+                            child: Text(
+                              _tagline[index],
+                              style: TextStyle(
+                                color: index.isEven
+                                    ? Colors.white70
+                                    : _gold,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: 1.25,
+                              ),
                             ),
-                          ),
-                        );
-                      }),
+                          );
+                        }),
+                      ),
                     ),
                   ],
                 ),
