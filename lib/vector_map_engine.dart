@@ -9,7 +9,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:vector_tile/vector_tile.dart';
 
-/// A road feature decoded from a Mapbox Streets v8 vector tile.
+/// A road feature decoded from an OpenFreeMap / OpenMapTiles vector tile.
 /// style: 0 local/service, 1 secondary/tertiary, 2 primary, 3 trunk/motorway.
 class VectorRoadFeature {
   final List<LatLng> points;
@@ -30,14 +30,12 @@ class _CachedRoadTile {
   const _CachedRoadTile(this.storedAt, this.roads);
 }
 
-/// Fetches and decodes Mapbox Streets v8 MVT road geometry on Android.
-/// Tiles are cached in memory (Mapbox's tile cache headers permit 12h device
-/// caching); only the visible neighbourhood is projected and sent to the S3.
+/// Fetches and decodes OpenFreeMap / OpenMapTiles MVT road geometry on Android.
+/// A 12-hour disk cache and an in-memory LRU avoid repeated tile downloads.
 class VectorRoadTileEngine {
-  VectorRoadTileEngine({required this.accessToken});
+  VectorRoadTileEngine();
 
-  final String accessToken;
-  static const int zoom = 16;
+  static const int zoom = 14;
   static const Duration tileTtl = Duration(hours: 12);
   static const int maxCachedTiles = 36;
   static const int maxDiskCacheBytes = 32 * 1024 * 1024;
@@ -49,7 +47,6 @@ class VectorRoadTileEngine {
     LatLng center, {
     int tileRadius = 1,
   }) async {
-    if (accessToken.isEmpty) return const [];
     final centerTile = _tileFor(center, zoom);
     final requested = <({int x, int y})>[];
     final maxTile = 1 << zoom;
@@ -119,9 +116,8 @@ class VectorRoadTileEngine {
         }
       }
       final uri = Uri.https(
-        'api.mapbox.com',
-        '/v4/mapbox.mapbox-streets-v8/$zoom/${tile.x}/${tile.y}.vector.pbf',
-        {'access_token': accessToken},
+        'tiles.openfreemap.org',
+        '/planet/$zoom/${tile.x}/${tile.y}.pbf',
       );
       final response = await http.get(uri).timeout(const Duration(seconds: 12));
       if (response.statusCode != 200 || response.bodyBytes.isEmpty) {
@@ -176,7 +172,7 @@ class VectorRoadTileEngine {
     final worldTiles = 1 << z;
 
     for (final layer in tile.layers) {
-      if (layer.name != 'road') continue;
+      if (layer.name != 'transportation') continue;
       final extent = layer.extent > 0 ? layer.extent : 4096;
       for (final feature in layer.features) {
         if (feature.type?.name != 'LINESTRING') continue;
@@ -266,9 +262,8 @@ class VectorRoadTileEngine {
         roadClass == 'trunk' || roadClass == 'trunk_link') return 3;
     if (roadClass == 'primary' || roadClass == 'primary_link') return 2;
     if (roadClass == 'secondary' || roadClass == 'secondary_link' ||
-        roadClass == 'tertiary' || roadClass == 'tertiary_link') return 1;
-    if (roadClass == 'street' || roadClass == 'street_limited' ||
-        roadClass == 'service' || roadClass == 'track') return 0;
+        roadClass == 'tertiary' || roadClass == 'minor') return 1;
+    if (roadClass == 'service' || roadClass == 'track') return 0;
     return -1;
   }
 
