@@ -185,7 +185,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
   int totalEtaMin = 0;
 
   final VectorRoadTileEngine vectorRoadTileEngine =
-      VectorRoadTileEngine(accessToken: mapboxToken);
+      VectorRoadTileEngine();
   List<VectorRoadFeature> cachedNearbyRoads = [];
   LatLng? lastWaysFetchPos;
   bool isFetchingWays = false;
