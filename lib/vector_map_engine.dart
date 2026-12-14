@@ -181,7 +181,9 @@ class VectorRoadTileEngine {
       if (layer.name != 'transportation') continue;
       final extent = layer.extent > 0 ? layer.extent : 4096;
       for (final feature in layer.features) {
-        if (feature.type?.name != 'LINESTRING') continue;
+        // vector_tile exposes the normalized geometry enum here; the raw protobuf
+        // type name is not a stable API for filtering decoded line features.
+        if (feature.geometryType != GeometryType.LineString) continue;
         transportationFeatures++;
         final properties = feature.decodeProperties();
         final roadClass = properties['class']?.stringValue ?? 'street';
