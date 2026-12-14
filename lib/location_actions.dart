@@ -175,9 +175,7 @@ extension _LocationActions on _MotoNavScreenState {
     } finally {
       // Clear stale limits after a successful lookup with no mapped value.
       // On a total network failure, keep the previous value only briefly.
-      if (mounted && (receivedValidResponse ||
-          (lastSpeedLimitFetch != null &&
-           DateTime.now().difference(lastSpeedLimitFetch!).inSeconds > 45))) {
+      if (mounted && (receivedValidResponse || currentSpeedLimitKmh != null)) {
         if (currentSpeedLimitKmh != foundLimit) {
           setState(() => currentSpeedLimitKmh = foundLimit);
           _updateNavigationAndSend();
