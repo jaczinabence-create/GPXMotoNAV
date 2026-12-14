@@ -201,9 +201,9 @@ extension _LocationActions on _MotoNavScreenState {
     lastWaysFetchPos = center;
     lastWaysFetchAt = DateTime.now();
     try {
-      // Mapbox Streets v8 MVT replaces the broad Overpass geometry query.
-      // The engine fetches a 3x3 tile neighbourhood, decodes road classes,
-      // and retains a 12-hour in-memory tile cache.
+      // OpenFreeMap vector tiles replace the broad Overpass road-geometry query.
+      // The engine fetches a 3x3 OpenMapTiles neighbourhood, decodes road classes,
+      // and retains a 12-hour disk cache plus an in-memory LRU.
       final roads = await vectorRoadTileEngine.loadAround(center, tileRadius: 1);
       if (roads.isNotEmpty && mounted) {
         cachedNearbyRoads = roads;
