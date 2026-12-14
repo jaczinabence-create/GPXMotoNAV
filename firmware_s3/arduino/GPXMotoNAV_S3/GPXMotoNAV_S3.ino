@@ -94,6 +94,9 @@ struct ImuState {
 } motion;
 
 volatile bool touchIRQ = false;
+bool touchTracking = false;
+int16_t touchStartX = 0, touchStartY = 0, touchLastX = 0, touchLastY = 0;
+uint32_t lastTouchPollMs = 0;
 portMUX_TYPE packetMux = portMUX_INITIALIZER_UNLOCKED;
 char pendingPacket[1024] = {0};
 bool packetPending = false;
@@ -156,25 +159,20 @@ static void turnArrow(int type, int cx, int cy) {
 static void drawNavigationBase() {
   gfx->fillScreen(BLACK);
   header("RIDE");
-  const int cx=233, cy=232, radius=145;
+  const int cx=233, cy=220, radius=164;
   gfx->fillCircle(cx,cy,radius,0x0861);
   gfx->drawCircle(cx,cy,radius,0x39C7);
   gfx->drawCircle(cx,cy,radius-2,0x2104);
 
-  gfx->fillRoundRect(20,58,126,76,14,PANEL);
+  // Compact, complete manoeuvre panels above the map.
+  gfx->fillRoundRect(16,52,142,76,14,PANEL);
   gfx->setTextColor(MUTED); gfx->setTextSize(1);
-  gfx->setCursor(34,70); gfx->print("NEXT IN");
-  gfx->fillRoundRect(320,58,126,76,14,PANEL);
+  gfx->setCursor(29,62); gfx->print("DISTANCE TO TURN");
+  gfx->fillRoundRect(308,52,142,76,14,PANEL);
 
-  gfx->fillRoundRect(54,350,154,60,14,PANEL);
-  gfx->setTextSize(1); gfx->setTextColor(MUTED);
-  gfx->setCursor(70,361); gfx->print("SPEED");
-  gfx->setCursor(155,390); gfx->setTextColor(GOLD); gfx->print("km/h");
-
-  gfx->fillRoundRect(258,350,154,60,14,PANEL);
-  gfx->setTextSize(1); gfx->setTextColor(MUTED);
-  gfx->setCursor(274,361); gfx->print("SPEED LIMIT");
-  gfx->setCursor(360,390); gfx->setTextColor(GOLD); gfx->print("km/h");
+  // Large live speed and a road-sign style speed limit.
+  gfx->fillRoundRect(24,365,184,55,12,PANEL);
+  gfx->fillRoundRect(258,365,184,55,12,PANEL);
   footer();
 }
 
@@ -200,22 +198,23 @@ static void drawNavigation() {
     drawNavigationBase();
   }
 
-  const int cx=233, cy=232;
+  const int cx=233, cy=220;
+  // Nearby roads are deliberately brighter so they remain visible on the dark map.
   for (uint8_t i=0;i<nav.roadCount;i++) {
     auto &s=nav.roads[i];
-    gfx->drawLine(cx+s.x1,cy+s.y1,cx+s.x2,cy+s.y2,ROAD);
+    gfx->drawLine(cx+s.x1,cy+s.y1,cx+s.x2,cy+s.y2,0x7BEF);
   }
+  // Wide route stroke with a darker underlay for strong contrast.
   for (uint8_t i=1;i<nav.routeCount;i++) {
-    gfx->drawLine(cx+nav.route[i-1].x,cy+nav.route[i-1].y,
-                  cx+nav.route[i].x,cy+nav.route[i].y,ROUTE);
-    gfx->drawLine(cx+nav.route[i-1].x+1,cy+nav.route[i-1].y,
-                  cx+nav.route[i].x+1,cy+nav.route[i].y,ROUTE);
+    int x1=cx+nav.route[i-1].x, y1=cy+nav.route[i-1].y;
+    int x2=cx+nav.route[i].x, y2=cy+nav.route[i].y;
+    for(int off=-4;off<=4;off++) gfx->drawLine(x1,y1+off,x2,y2+off,off==0?WHITE:ROUTE);
   }
-  gfx->fillCircle(cx,cy,7,WHITE);
-  gfx->fillTriangle(cx,cy-17,cx-7,cy+2,cx+7,cy+2,GOLD);
+  gfx->fillCircle(cx,cy,8,WHITE);
+  gfx->fillTriangle(cx,cy-19,cx-8,cy+3,cx+8,cy+3,GOLD);
 
   // Dynamic turn/distance fields are cleared locally, never by clearing the panel.
-  gfx->fillRect(28,84,110,34,PANEL);
+  gfx->fillRect(22,78,130,44,PANEL);
   char d[18];
   const bool longDistance = nav.imperial ? nav.distanceM >= 1609 : nav.distanceM >= 1000;
   if(nav.imperial) {
@@ -225,33 +224,36 @@ static void drawNavigation() {
     if(longDistance) snprintf(d,sizeof(d),"%.1f",nav.distanceM/1000.0f);
     else snprintf(d,sizeof(d),"%d",nav.distanceM);
   }
-  gfx->setTextColor(WHITE); gfx->setTextSize(3); gfx->setCursor(34,88); gfx->print(d);
-  gfx->fillRect(28,116,112,15,PANEL);
-  gfx->setTextSize(1); gfx->setTextColor(GOLD); gfx->setCursor(34,119);
+  gfx->setTextColor(WHITE); gfx->setTextSize(3); gfx->setCursor(29,82); gfx->print(d);
+  gfx->fillRect(24,111,126,14,PANEL);
+  gfx->setTextSize(1); gfx->setTextColor(GOLD); gfx->setCursor(29,114);
   gfx->print(nav.imperial ? (longDistance ? "mi" : "ft") : (longDistance ? "km" : "metres"));
 
-  gfx->fillRect(326,62,114,54,PANEL);
-  turnArrow(nav.turnType,383,88);
-  gfx->fillRect(348,115,92,18,PANEL);
-  gfx->setTextSize(1); gfx->setTextColor(GOLD); gfx->setCursor(355,119);
+  gfx->fillRect(314,58,130,68,PANEL);
+  turnArrow(nav.turnType,379,84);
+  gfx->fillRect(318,108,122,15,PANEL);
+  gfx->setTextSize(1); gfx->setTextColor(GOLD); gfx->setCursor(326,111);
   if(nav.imperial && nav.distanceM < 1609) gfx->printf("%d ft",(int)round(nav.distanceM*3.28084f));
   else if(nav.imperial) gfx->printf("%.1f mi",nav.distanceM/1609.344f);
   else if(nav.distanceM >= 1000) gfx->printf("%.1f km",nav.distanceM/1000.0f);
   else gfx->printf("%d m",nav.distanceM);
 
-  gfx->fillRect(66,374,136,31,PANEL);
-  gfx->setTextSize(3); gfx->setTextColor(WHITE); gfx->setCursor(70,377);
+  gfx->fillRect(32,370,168,44,PANEL);
+  gfx->setTextSize(4); gfx->setTextColor(WHITE); gfx->setCursor(47,371);
   gfx->print(nav.imperial ? (int)round(nav.speedKmh*0.621371f) : nav.speedKmh);
-  gfx->setTextSize(1); gfx->setTextColor(GOLD); gfx->setCursor(155,390);
+  gfx->setTextSize(1); gfx->setTextColor(GOLD); gfx->setCursor(151,400);
   gfx->print(nav.imperial?"mph":"km/h");
 
-  gfx->fillRect(270,374,136,31,PANEL);
-  gfx->setTextSize(3); gfx->setTextColor(nav.speedLimitKmh>=0?WHITE:MUTED);
-  gfx->setCursor(274,377);
-  if(nav.speedLimitKmh<0) gfx->print("--");
-  else gfx->print(nav.imperial?(int)round(nav.speedLimitKmh*0.621371f):nav.speedLimitKmh);
-  gfx->setTextSize(1); gfx->setTextColor(GOLD); gfx->setCursor(360,390);
-  gfx->print(nav.imperial?"mph":"km/h");
+  // UK-style speed-limit sign: white face, red border, large black number.
+  gfx->fillCircle(350,392,25,0xF800);
+  gfx->fillCircle(350,392,20,WHITE);
+  gfx->setTextColor(BLACK); gfx->setTextSize(3);
+  if(nav.speedLimitKmh<0) gfx->setCursor(337,382), gfx->print("--");
+  else {
+    char lim[8]; snprintf(lim,sizeof(lim),"%d",nav.imperial?(int)round(nav.speedLimitKmh*0.621371f):nav.speedLimitKmh);
+    int16_t x1,y1; uint16_t w,h; gfx->getTextBounds(lim,0,0,&x1,&y1,&w,&h);
+    gfx->setCursor(350-(int)w/2,382); gfx->print(lim);
+  }
 
   gfx->fillCircle(420,22,4,bleConnected?GREEN:RED);
   gfx->fillRect(150,310,170,20,0x0861);
@@ -264,15 +266,17 @@ static void drawNavigation() {
   lastRenderedNavWaiting = waitingForPhone;
 }
 static void drawTelemetry() {
-  gfx->fillScreen(BLACK); header("LIVE DATA"); gfx->drawCircle(233,230,142,0x39C7); gfx->drawCircle(233,230,140,0x2104);
-  gfx->setTextColor(MUTED); gfx->setTextSize(2); gfx->setCursor(65,80); gfx->print("LEAN ANGLE");
-  char lean[20]; snprintf(lean,sizeof(lean),"%.1f",motion.filteredLeanDeg); centered(lean,135,5,GOLD); centered("degrees",190,1,MUTED);
-  gfx->drawFastHLine(75,225,316,0x4208);
-  gfx->setTextSize(1); gfx->setTextColor(MUTED); gfx->setCursor(65,252); gfx->print("ACCELERATION (g)");
-  gfx->setCursor(65,273); gfx->setTextColor(WHITE); gfx->printf("X %+.2f  Y %+.2f  Z %+.2f",motion.ax,motion.ay,motion.az);
-  gfx->setTextColor(MUTED); gfx->setCursor(65,312); gfx->print("GYROSCOPE (dps)");
-  gfx->setCursor(65,333); gfx->setTextColor(WHITE); gfx->printf("X %+.1f  Y %+.1f  Z %+.1f",motion.gx,motion.gy,motion.gz);
-  gfx->setTextColor(motion.online?GREEN:RED); gfx->setCursor(65,375); gfx->print(motion.online?"IMU ONLINE":"IMU NOT DETECTED");
+  gfx->fillScreen(BLACK); header("TELEMETRY");
+  gfx->drawCircle(233,218,154,0x39C7); gfx->drawCircle(233,218,151,0x2104);
+  gfx->setTextColor(MUTED); gfx->setTextSize(2); centered("LEAN ANGLE",91,2,MUTED);
+  char lean[20]; snprintf(lean,sizeof(lean),"%.1f",motion.filteredLeanDeg);
+  centered(lean,157,6,GOLD); centered("DEGREES",230,1,MUTED);
+  gfx->setTextColor(motion.online?GREEN:RED); gfx->setTextSize(1);
+  centered(motion.online?"IMU ONLINE":"IMU NOT DETECTED",290,1,motion.online?GREEN:RED);
+  gfx->fillRoundRect(105,345,256,62,14,PANEL);
+  gfx->drawRoundRect(105,345,256,62,14,GOLD);
+  centered(calibrationValid?"RECALIBRATE IMU":"CALIBRATE IMU",369,2,GOLD);
+  centered("Keep motorcycle upright and still",418,1,MUTED);
   footer();
 }
 static void drawCalibration() {
@@ -434,11 +438,34 @@ static void processPacket() {
   if(localPacket[0]) parsePacket(String(localPacket));
 }
 static void handleTouch() {
-  if(!touchIRQ || millis()-lastTouchMs<250) return; touchIRQ=false; lastTouchMs=millis();
-  int16_t x[2]={0},y[2]={0}; if(touch.getPoint(x,y,1)==0) return;
-  int px=constrain(x[0],0,465), py=constrain(y[0],0,465);
-  if(py>405) { if(px<166)setPage(PAGE_NAV); else if(px<300)setPage(PAGE_TELEMETRY); else setPage(PAGE_CALIBRATION); return; }
-  if(currentPage==PAGE_CALIBRATION && !calibrationRunning && py>160 && py<330) startCalibration();
+  const uint32_t now=millis();
+  int16_t x[2]={0},y[2]={0};
+  if(touchIRQ && !touchTracking && now-lastTouchMs>250) {
+    touchIRQ=false;
+    if(touch.getPoint(x,y,1)>0) {
+      touchTracking=true; touchStartX=touchLastX=constrain(x[0],0,465);
+      touchStartY=touchLastY=constrain(y[0],0,465); lastTouchPollMs=now;
+    }
+  }
+  if(!touchTracking || now-lastTouchPollMs<20) return;
+  lastTouchPollMs=now;
+  if(touch.getPoint(x,y,1)>0) {
+    touchLastX=constrain(x[0],0,465); touchLastY=constrain(y[0],0,465);
+    return;
+  }
+  touchTracking=false; lastTouchMs=now;
+  int dx=touchLastX-touchStartX, dy=touchLastY-touchStartY;
+  if(abs(dx)>65 && abs(dx)>abs(dy)*1.3f) {
+    if(dx<0 && currentPage==PAGE_NAV) setPage(PAGE_TELEMETRY);
+    else if(dx>0 && currentPage==PAGE_TELEMETRY) setPage(PAGE_NAV);
+    else if(dx<0 && currentPage==PAGE_TELEMETRY) setPage(PAGE_CALIBRATION);
+    else if(dx>0 && currentPage==PAGE_CALIBRATION) setPage(PAGE_TELEMETRY);
+    return;
+  }
+  int px=touchLastX, py=touchLastY;
+  if(currentPage==PAGE_TELEMETRY && py>=335 && py<=410) { setPage(PAGE_CALIBRATION); startCalibration(); return; }
+  if(currentPage==PAGE_CALIBRATION && py>160 && py<330 && !calibrationRunning) { startCalibration(); return; }
+  if(py>405) { if(px<166)setPage(PAGE_NAV); else if(px<300)setPage(PAGE_TELEMETRY); else setPage(PAGE_CALIBRATION); }
 }
 static void initBluetooth() {
   BLEDevice::init(DEVICE_NAME); BLEDevice::setMTU(512); BLEServer *server=BLEDevice::createServer(); server->setCallbacks(new ServerCallbacks());
