@@ -50,7 +50,7 @@ extension _NavigationActions on _MotoNavScreenState {
     double displayHeading = currentHeading;
     final int headingNext = min(closestIdx + 1, routePoints.length - 1);
     if (routePoints.length > 1 &&
-        (isSimulating || currentSpeedKmh < 5.0 ||
+        (isSimulating || currentSpeedKmh < 5.0 || !hasValidGpsHeading ||
          !displayHeading.isFinite || displayHeading < 0 || displayHeading > 360)) {
       displayHeading = distCalc.bearing(routePoints[closestIdx], routePoints[headingNext]);
     }
