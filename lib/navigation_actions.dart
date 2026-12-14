@@ -47,13 +47,19 @@ extension _NavigationActions on _MotoNavScreenState {
     // Prefer real course-over-ground while moving. At low speed or when the
     // location provider reports an invalid heading, derive orientation from
     // the active route segment so the display never remains stuck at north.
+    // Simulation already calculates the instantaneous bearing between its
+    // interpolated points. Never replace it with a bearing from the original
+    // route vertices: that made the map appear frozen on bends.
     double displayHeading = currentHeading;
-    final int headingNext = min(closestIdx + 1, routePoints.length - 1);
-    if (routePoints.length > 1 &&
-        (isSimulating || currentSpeedKmh < 5.0 || !hasValidGpsHeading ||
-         !displayHeading.isFinite || displayHeading < 0 || displayHeading > 360)) {
-      displayHeading = distCalc.bearing(routePoints[closestIdx], routePoints[headingNext]);
+    if (!isSimulating &&
+        (!hasValidGpsHeading || currentSpeedKmh < 5.0 ||
+         !displayHeading.isFinite || displayHeading < 0 || displayHeading >= 360)) {
+      final int headingNext = min(closestIdx + 1, routePoints.length - 1);
+      if (routePoints.length > 1) {
+        displayHeading = distCalc.bearing(routePoints[closestIdx], routePoints[headingNext]);
+      }
     }
+    if (!displayHeading.isFinite) displayHeading = 0;
     displayHeading = (displayHeading % 360 + 360) % 360;
 
     int turnType = 0;
@@ -265,7 +271,7 @@ extension _NavigationActions on _MotoNavScreenState {
     final selected = <List<int>>[];
     for (final item in candidates) {
       final count = perWay[item.wayIndex] ?? 0;
-      if (count >= 4) continue;
+      if (count >= 6) continue;
       perWay[item.wayIndex] = count + 1;
       selected.add(item.segment);
       if (selected.length >= 16) break;
