@@ -115,12 +115,14 @@ class ServerCallbacks : public BLEServerCallbacks {
 };
 class CharacteristicCallbacks : public BLECharacteristicCallbacks {
   void onWrite(BLECharacteristic *characteristic) override {
-    std::string value = characteristic->getValue();
-    if (value.empty()) return;
+    // ESP32 Arduino BLE returns Arduino String. Its explicit length preserves
+    // embedded zero bytes, so the compact binary frame can be copied safely.
+    String value = characteristic->getValue();
+    if (value.length() == 0) return;
     portENTER_CRITICAL(&packetMux);
-    size_t n = value.size();
+    size_t n = value.length();
     if (n > sizeof(pendingPacket)) n = sizeof(pendingPacket);
-    memcpy(pendingPacket, value.data(), n);
+    memcpy(pendingPacket, (const uint8_t *)value.c_str(), n);
     pendingPacketLength = (uint16_t)n;
     packetPending = true;
     portEXIT_CRITICAL(&packetMux);
@@ -503,7 +505,7 @@ static void parseBinaryPacket(const uint8_t *p, uint16_t length) {
 }
 
 static void processPacket() {
-  uint8_t localPacket[512] = {0};
+  uint8_t localPacket[513] = {0};
   uint16_t localLength = 0;
   portENTER_CRITICAL(&packetMux);
   if (packetPending) {
@@ -520,7 +522,7 @@ static void processPacket() {
       localPacket[3] == 0x4E) {
     parseBinaryPacket(localPacket, localLength);
   } else {
-    localPacket[min((uint16_t)(localLength), (uint16_t)511)] = 0;
+    localPacket[localLength] = 0;
     parsePacket(String((const char *)localPacket));
   }
 }
