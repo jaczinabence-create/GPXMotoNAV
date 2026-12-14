@@ -75,8 +75,20 @@ extension _LocationActions on _MotoNavScreenState {
           if (response.statusCode != 200) continue;
           final data = jsonDecode(response.body);
           final elements = data['elements'] as List? ?? [];
+          if (elements.isEmpty) continue;
           double nearest = double.infinity;
           int? foundLimit;
+          final metersPerLat = 111320.0;
+          final metersPerLon = 111320.0 * cos(center.latitude * pi / 180.0);
+          double distanceToSegmentMeters(double ax, double ay, double bx, double by) {
+            final vx = bx - ax, vy = by - ay;
+            final lengthSquared = vx * vx + vy * vy;
+            final t = lengthSquared <= 1e-9
+                ? 0.0
+                : (-(ax * vx + ay * vy) / lengthSquared).clamp(0.0, 1.0);
+            final px = ax + t * vx, py = ay + t * vy;
+            return sqrt(px * px + py * py);
+          }
           for (final element in elements) {
             final tags = element['tags'] as Map?;
             final raw = tags?['maxspeed']?.toString();
@@ -86,11 +98,13 @@ extension _LocationActions on _MotoNavScreenState {
             if (match == null) continue;
             double value = double.parse(match.group(1)!);
             if (raw.toLowerCase().contains('mph')) value *= 1.609344;
-            for (final point in geometry) {
-              final lat = (point['lat'] as num).toDouble();
-              final lon = (point['lon'] as num).toDouble();
-              final meters = Geolocator.distanceBetween(
-                center.latitude, center.longitude, lat, lon);
+            for (var i = 0; i < geometry.length - 1; i++) {
+              final a = geometry[i], b = geometry[i + 1];
+              final ax = ((a['lon'] as num).toDouble() - center.longitude) * metersPerLon;
+              final ay = ((a['lat'] as num).toDouble() - center.latitude) * metersPerLat;
+              final bx = ((b['lon'] as num).toDouble() - center.longitude) * metersPerLon;
+              final by = ((b['lat'] as num).toDouble() - center.latitude) * metersPerLat;
+              final meters = distanceToSegmentMeters(ax, ay, bx, by);
               if (meters < nearest) {
                 nearest = meters;
                 foundLimit = value.round();
