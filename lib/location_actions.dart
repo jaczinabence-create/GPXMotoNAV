@@ -28,9 +28,9 @@ extension _LocationActions on _MotoNavScreenState {
       if (!isSimulating) {
         setState(() {
           currentPos = LatLng(pos.latitude, pos.longitude);
-          if (pos.speed >= 1.5 && pos.heading >= 0 && pos.heading <= 360) {
-            currentHeading = pos.heading;
-          }
+          hasValidGpsHeading =
+              pos.speed >= 1.5 && pos.heading >= 0 && pos.heading <= 360;
+          if (hasValidGpsHeading) currentHeading = pos.heading;
           currentSpeedKmh = max(0.0, pos.speed * 3.6);
         });
         _updateGpsTelemetry(pos);
