@@ -28,7 +28,9 @@ extension _LocationActions on _MotoNavScreenState {
       if (!isSimulating) {
         setState(() {
           currentPos = LatLng(pos.latitude, pos.longitude);
-          if (pos.heading > 0) currentHeading = pos.heading;
+          if (pos.speed >= 1.5 && pos.heading >= 0 && pos.heading <= 360) {
+            currentHeading = pos.heading;
+          }
           currentSpeedKmh = max(0.0, pos.speed * 3.6);
         });
         _updateGpsTelemetry(pos);
@@ -124,7 +126,7 @@ extension _LocationActions on _MotoNavScreenState {
     lastWaysFetchAt = DateTime.now();
 
     final query =
-        '[out:json][timeout:6];way(around:320,${center.latitude},${center.longitude})["highway"~"motorway|trunk|primary|secondary|tertiary|residential|unclassified|roundabout|service"];out geom;';
+        '[out:json][timeout:8];way(around:450,${center.latitude},${center.longitude})["highway"]["highway"!~"footway|path|steps|cycleway|pedestrian"];out geom;';
 
     final endpoints = [
       "https://overpass-api.de/api/interpreter",
