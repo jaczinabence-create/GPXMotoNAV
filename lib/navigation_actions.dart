@@ -221,20 +221,20 @@ extension _NavigationActions on _MotoNavScreenState {
     byteData.setUint8(2, 0x58);
     byteData.setUint8(3, 0x4E);
     byteData.setUint8(4, 1);
-    byteData.setUint16(5, distanceToTurnM.clamp(0, 65535), Endian.little);
-    byteData.setUint8(7, turnType.clamp(0, 3));
-    byteData.setUint8(8, speedKmh.clamp(0, 255));
-    byteData.setInt16(9, speedLimitKmh.clamp(-1, 32767), Endian.little);
+    byteData.setUint16(5, distanceToTurnM.clamp(0, 65535).toInt(), Endian.little);
+    byteData.setUint8(7, turnType.clamp(0, 3).toInt());
+    byteData.setUint8(8, speedKmh.clamp(0, 255).toInt());
+    byteData.setInt16(9, speedLimitKmh.clamp(-1, 32767).toInt(), Endian.little);
     byteData.setUint16(
       11,
       (remainingKm.isFinite ? remainingKm.clamp(0, 6553.5) * 10 : 0)
           .round()
-          .clamp(0, 65535),
+          .clamp(0, 65535).toInt(),
       Endian.little,
     );
     byteData.setUint16(
       13,
-      (headingDeg.isFinite ? headingDeg.round() : 0).clamp(0, 359),
+      (headingDeg.isFinite ? headingDeg.round() : 0).clamp(0, 359).toInt(),
       Endian.little,
     );
     byteData.setUint8(15, imperial ? 1 : 0);
@@ -243,17 +243,17 @@ extension _NavigationActions on _MotoNavScreenState {
 
     var offset = 18;
     for (var i = 0; i < routeCount; i++) {
-      byteData.setInt16(offset, routePoints[i][0].clamp(-205, 205), Endian.little);
-      byteData.setInt16(offset + 2, routePoints[i][1].clamp(-210, 160), Endian.little);
+      byteData.setInt16(offset, routePoints[i][0].clamp(-205, 205).toInt(), Endian.little);
+      byteData.setInt16(offset + 2, routePoints[i][1].clamp(-210, 160).toInt(), Endian.little);
       offset += 4;
     }
     for (var i = 0; i < roadCount; i++) {
       final segment = roadSegments[i];
-      byteData.setUint8(offset, segment[0].clamp(0, 3));
-      byteData.setInt16(offset + 1, segment[1].clamp(-205, 205), Endian.little);
-      byteData.setInt16(offset + 3, segment[2].clamp(-210, 160), Endian.little);
-      byteData.setInt16(offset + 5, segment[3].clamp(-205, 205), Endian.little);
-      byteData.setInt16(offset + 7, segment[4].clamp(-210, 160), Endian.little);
+      byteData.setUint8(offset, segment[0].clamp(0, 3).toInt());
+      byteData.setInt16(offset + 1, segment[1].clamp(-205, 205).toInt(), Endian.little);
+      byteData.setInt16(offset + 3, segment[2].clamp(-210, 160).toInt(), Endian.little);
+      byteData.setInt16(offset + 5, segment[3].clamp(-205, 205).toInt(), Endian.little);
+      byteData.setInt16(offset + 7, segment[4].clamp(-210, 160).toInt(), Endian.little);
       offset += 9;
     }
     return byteData.buffer.asUint8List().toList(growable: false);
