@@ -188,62 +188,30 @@ extension _LocationActions on _MotoNavScreenState {
     if (isFetchingWays) return;
     if (lastWaysFetchPos != null) {
       const Distance d = Distance();
-      if (d.as(LengthUnit.Meter, lastWaysFetchPos!, center) < 90.0) {
-        // Retry failed/empty Overpass responses after 15 seconds; otherwise
-        // keep the cached geometry until the rider has moved far enough.
-        if (cachedNearbyWays.isNotEmpty ||
-            (lastWaysFetchAt != null &&
-             DateTime.now().difference(lastWaysFetchAt!).inSeconds < 15)) return;
+      final moved = d.as(LengthUnit.Meter, lastWaysFetchPos!, center);
+      if (moved < 180.0 &&
+          (cachedNearbyRoads.isNotEmpty ||
+           (lastWaysFetchAt != null &&
+            DateTime.now().difference(lastWaysFetchAt!).inSeconds < 20))) {
+        return;
       }
     }
 
     isFetchingWays = true;
     lastWaysFetchPos = center;
     lastWaysFetchAt = DateTime.now();
-
-    final query =
-        '[out:json][timeout:12];way(around:450,${center.latitude},${center.longitude})["highway"]["highway"!~"footway|path|steps|cycleway|pedestrian"];out geom;';
-
-    final endpoints = [
-      "https://overpass-api.de/api/interpreter",
-      "https://overpass.kumi.systems/api/interpreter",
-      "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
-    ];
-
     try {
-      for (final base in endpoints) {
-        try {
-          final res = await http
-              .post(
-                Uri.parse(base),
-                headers: {"Content-Type": "application/x-www-form-urlencoded"},
-                body: {"data": query},
-              )
-              .timeout(const Duration(seconds: 13));
-
-          if (res.statusCode == 200) {
-            final data = jsonDecode(res.body);
-            final elements = data['elements'] as List? ?? [];
-            List<List<LatLng>> ways = [];
-
-            for (var el in elements) {
-              if (el['geometry'] != null) {
-                List<LatLng> pts = [];
-                for (var g in el['geometry']) {
-                  pts.add(LatLng(
-                      (g['lat'] as num).toDouble(),
-                      (g['lon'] as num).toDouble()));
-                }
-                if (pts.length >= 2) ways.add(pts);
-              }
-            }
-
-            cachedNearbyWays = ways;
-            _updateNavigationAndSend();
-            if (ways.isNotEmpty) break;
-          }
-        } catch (_) {}
+      // Mapbox Streets v8 MVT replaces the broad Overpass geometry query.
+      // The engine fetches a 3x3 tile neighbourhood, decodes road classes,
+      // and retains a 12-hour in-memory tile cache.
+      final roads = await vectorRoadTileEngine.loadAround(center, tileRadius: 1);
+      if (roads.isNotEmpty && mounted) {
+        cachedNearbyRoads = roads;
+        _updateNavigationAndSend();
       }
+    } catch (_) {
+      // Keep the last valid road set; the tile engine retries stale/missing
+      // tiles on the next location refresh.
     } finally {
       isFetchingWays = false;
     }
