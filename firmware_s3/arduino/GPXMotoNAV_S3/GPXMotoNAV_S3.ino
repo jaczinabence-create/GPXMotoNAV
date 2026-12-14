@@ -415,6 +415,7 @@ static void updateNavAnimation() {
         nav.roads[i].y1 = (int16_t)lerpInt(navFrom.roads[i].y1, navTarget.roads[i].y1);
         nav.roads[i].x2 = (int16_t)lerpInt(navFrom.roads[i].x2, navTarget.roads[i].x2);
         nav.roads[i].y2 = (int16_t)lerpInt(navFrom.roads[i].y2, navTarget.roads[i].y2);
+        nav.roads[i].style = navTarget.roads[i].style;
       } else {
         nav.roads[i] = navTarget.roads[i];
       }
