@@ -504,6 +504,37 @@ static void parseBinaryPacket(const uint8_t *p, uint16_t length) {
   navAnimating = true;
 }
 
+static int8_t base64Value(uint8_t c) {
+  if (c >= 'A' && c <= 'Z') return c - 'A';
+  if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+  if (c >= '0' && c <= '9') return c - '0' + 52;
+  if (c == '+') return 62;
+  if (c == '/') return 63;
+  return -1;
+}
+
+static uint16_t decodeBase64(
+  const uint8_t *input, uint16_t inputLength,
+  uint8_t *output, uint16_t outputCapacity
+) {
+  uint32_t accumulator = 0;
+  uint8_t bits = 0;
+  uint16_t written = 0;
+  for (uint16_t i = 0; i < inputLength; ++i) {
+    if (input[i] == '=') break;
+    const int8_t value = base64Value(input[i]);
+    if (value < 0) return 0;
+    accumulator = (accumulator << 6) | (uint8_t)value;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      if (written >= outputCapacity) return 0;
+      output[written++] = (uint8_t)(accumulator >> bits);
+    }
+  }
+  return written;
+}
+
 static void processPacket() {
   uint8_t localPacket[513] = {0};
   uint16_t localLength = 0;
@@ -517,9 +548,21 @@ static void processPacket() {
   portEXIT_CRITICAL(&packetMux);
   if (localLength == 0) return;
 
-  if (localLength >= 5 && localPacket[0] == 0x47 &&
-      localPacket[1] == 0x50 && localPacket[2] == 0x58 &&
-      localPacket[3] == 0x4E) {
+  // Binary frames arrive as an ASCII Base64 envelope so Arduino String never
+  // truncates the embedded zero bytes in the compact payload.
+  if (localPacket[0] == '!') {
+    uint8_t decoded[512] = {0};
+    const uint16_t decodedLength = decodeBase64(
+      localPacket + 1, localLength - 1, decoded, sizeof(decoded)
+    );
+    if (decodedLength >= 5 && decoded[0] == 0x47 &&
+        decoded[1] == 0x50 && decoded[2] == 0x58 &&
+        decoded[3] == 0x4E) {
+      parseBinaryPacket(decoded, decodedLength);
+    }
+  } else if (localLength >= 5 && localPacket[0] == 0x47 &&
+             localPacket[1] == 0x50 && localPacket[2] == 0x58 &&
+             localPacket[3] == 0x4E) {
     parseBinaryPacket(localPacket, localLength);
   } else {
     localPacket[localLength] = 0;
