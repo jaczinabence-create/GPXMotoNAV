@@ -161,7 +161,7 @@ extension _NavigationActions on _MotoNavScreenState {
     final double rad = -headingDeg * pi / 180.0;
     final double cosA = cos(rad);
     final double sinA = sin(rad);
-    final double scale = 140.0 / viewRadiusMeters;
+    final double scale = 175.0 / viewRadiusMeters;
 
     for (var pt in route.skip(1)) {
       double dx = (pt.longitude - userPos.longitude) * metersPerLon;
@@ -170,8 +170,8 @@ extension _NavigationActions on _MotoNavScreenState {
       double rotX = dx * cosA - dy * sinA;
       double rotY = dx * sinA + dy * cosA;
 
-      int px = (rotX * scale).round().clamp(-165, 165);
-      int py = (-rotY * scale).round().clamp(-140, 50);
+      int px = (rotX * scale).round().clamp(-205, 205);
+      int py = (-rotY * scale).round().clamp(-180, 160);
 
       if ((screenPoints.last[0] - px).abs() > 4 ||
           (screenPoints.last[1] - py).abs() > 4) {
