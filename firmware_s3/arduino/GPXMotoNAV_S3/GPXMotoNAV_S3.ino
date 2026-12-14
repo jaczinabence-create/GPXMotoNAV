@@ -68,13 +68,13 @@ enum Page : uint8_t { PAGE_NAV = 0, PAGE_TELEMETRY = 1, PAGE_CALIBRATION = 2 };
 Page currentPage = PAGE_NAV;
 
 struct Point2 { int16_t x, y; };
-struct Segment2 { int16_t x1, y1, x2, y2; };
+struct Segment2 { int16_t x1, y1, x2, y2; uint8_t style = 0; };
 struct NavState {
   int distanceM = 0, turnType = 0, speedKmh = 0, speedLimitKmh = -1;
   float remainingKm = 0, heading = 0;
   bool imperial = false, received = false;
   Point2 route[10]; uint8_t routeCount = 0;
-  Segment2 roads[16]; uint8_t roadCount = 0;
+  Segment2 roads[48]; uint8_t roadCount = 0;
   uint32_t lastPacketMs = 0;
 } nav;
 NavState navTarget;
@@ -98,7 +98,8 @@ bool touchTracking = false;
 int16_t touchStartX = 0, touchStartY = 0, touchLastX = 0, touchLastY = 0;
 uint32_t lastTouchPollMs = 0;
 portMUX_TYPE packetMux = portMUX_INITIALIZER_UNLOCKED;
-char pendingPacket[1024] = {0};
+uint8_t pendingPacket[512] = {0};
+uint16_t pendingPacketLength = 0;
 bool packetPending = false;
 volatile bool bleConnected = false;
 bool calibrationRunning = false, calibrationValid = false, calibrationUnstable = false;
@@ -114,13 +115,13 @@ class ServerCallbacks : public BLEServerCallbacks {
 };
 class CharacteristicCallbacks : public BLECharacteristicCallbacks {
   void onWrite(BLECharacteristic *characteristic) override {
-    String value = characteristic->getValue();
-    if (value.length() == 0) return;
+    std::string value = characteristic->getValue();
+    if (value.empty()) return;
     portENTER_CRITICAL(&packetMux);
-    size_t n = value.length();
-    if (n >= sizeof(pendingPacket)) n = sizeof(pendingPacket) - 1;
-    memcpy(pendingPacket, value.c_str(), n);
-    pendingPacket[n] = '\0';
+    size_t n = value.size();
+    if (n > sizeof(pendingPacket)) n = sizeof(pendingPacket);
+    memcpy(pendingPacket, value.data(), n);
+    pendingPacketLength = (uint16_t)n;
     packetPending = true;
     portEXIT_CRITICAL(&packetMux);
   }
@@ -195,7 +196,14 @@ static void drawNavigation() {
   // Roads occupy the full available map area, with stronger contrast on pure black.
   for (uint8_t i=0;i<nav.roadCount;i++) {
     auto &s=nav.roads[i];
-    gfx->drawLine(cx+s.x1,cy+s.y1,cx+s.x2,cy+s.y2,0xBDF7);
+    const uint16_t roadColor = s.style >= 3 ? 0xBDF7 :
+                               s.style == 2 ? 0x9CF3 :
+                               s.style == 1 ? 0x6B4D : 0x4208;
+    if (s.style >= 3) {
+      gfx->drawLine(cx+s.x1,cy+s.y1-1,cx+s.x2,cy+s.y2-1,roadColor);
+      gfx->drawLine(cx+s.x1,cy+s.y1+1,cx+s.x2,cy+s.y2+1,roadColor);
+    }
+    gfx->drawLine(cx+s.x1,cy+s.y1,cx+s.x2,cy+s.y2,roadColor);
   }
   // Ten-pixel route stroke with a bright centre line for visibility at a glance.
   for (uint8_t i=1;i<nav.routeCount;i++) {
@@ -355,8 +363,8 @@ static void parsePacket(const String &packet) {
     incoming.route[incoming.routeCount++]={(int16_t)constrain((int)(xy[0]|0),-205,205),(int16_t)constrain((int)(xy[1]|0), -210,160)};
   }
   for(JsonVariantConst v:doc["b"].as<JsonArrayConst>()) {
-    if(incoming.roadCount>=16) break; JsonArrayConst xy=v.as<JsonArrayConst>(); if(xy.size()<4) continue;
-    incoming.roads[incoming.roadCount++]={(int16_t)constrain((int)(xy[0]|0),-205,205),(int16_t)constrain((int)(xy[1]|0), -210,160),(int16_t)constrain((int)(xy[2]|0),-205,205),(int16_t)constrain((int)(xy[3]|0), -210,160)};
+    if(incoming.roadCount>=48) break; JsonArrayConst xy=v.as<JsonArrayConst>(); if(xy.size()<4) continue;
+    incoming.roads[incoming.roadCount++]={(int16_t)constrain((int)(xy[0]|0),-205,205),(int16_t)constrain((int)(xy[1]|0), -210,160),(int16_t)constrain((int)(xy[2]|0),-205,205),(int16_t)constrain((int)(xy[3]|0), -210,160),0};
   }
 
   const uint32_t now = millis();
@@ -432,12 +440,85 @@ static void notifyImu() {
     navCharacteristic->notify();
   }
 }
+static uint16_t readU16LE(const uint8_t *p) {
+  return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
+}
+static int16_t readI16LE(const uint8_t *p) {
+  return (int16_t)readU16LE(p);
+}
+
+// Versioned compact navigation frame. Maximum frame is 490 bytes at 48 roads.
+static void parseBinaryPacket(const uint8_t *p, uint16_t length) {
+  if (length < 18 || p[4] != 1) return;
+  const uint8_t routeCount = min((uint8_t)10, p[16]);
+  const uint8_t roadCount = min((uint8_t)48, p[17]);
+  const uint16_t expected = 18 + routeCount * 4 + roadCount * 9;
+  if (length < expected) return;
+
+  NavState incoming = navTarget;
+  incoming.distanceM = readU16LE(p + 5);
+  incoming.turnType = min((uint8_t)3, p[7]);
+  incoming.speedKmh = p[8];
+  incoming.speedLimitKmh = readI16LE(p + 9);
+  incoming.remainingKm = readU16LE(p + 11) / 10.0f;
+  incoming.heading = readU16LE(p + 13);
+  incoming.imperial = (p[15] & 1) != 0;
+  incoming.routeCount = routeCount;
+  incoming.roadCount = roadCount;
+
+  uint16_t offset = 18;
+  for (uint8_t i = 0; i < routeCount; ++i) {
+    incoming.route[i] = {
+      (int16_t)constrain((int)readI16LE(p + offset), -205, 205),
+      (int16_t)constrain((int)readI16LE(p + offset + 2), -210, 160)
+    };
+    offset += 4;
+  }
+  for (uint8_t i = 0; i < roadCount; ++i) {
+    const uint8_t style = min((uint8_t)3, p[offset]);
+    incoming.roads[i] = {
+      (int16_t)constrain((int)readI16LE(p + offset + 1), -205, 205),
+      (int16_t)constrain((int)readI16LE(p + offset + 3), -210, 160),
+      (int16_t)constrain((int)readI16LE(p + offset + 5), -205, 205),
+      (int16_t)constrain((int)readI16LE(p + offset + 7), -210, 160),
+      style
+    };
+    offset += 9;
+  }
+
+  const uint32_t now = millis();
+  incoming.received = true;
+  incoming.lastPacketMs = now;
+  navFrom = nav;
+  navTarget = incoming;
+  const uint32_t elapsed = lastPacketReceivedMs ? now - lastPacketReceivedMs : 250;
+  navAnimationDurationMs = constrain(elapsed, (uint32_t)80, (uint32_t)1000);
+  navAnimationStartMs = now;
+  lastPacketReceivedMs = now;
+  navAnimating = true;
+}
+
 static void processPacket() {
-  char localPacket[1024] = {0};
+  uint8_t localPacket[512] = {0};
+  uint16_t localLength = 0;
   portENTER_CRITICAL(&packetMux);
-  if(packetPending) { memcpy(localPacket, pendingPacket, sizeof(localPacket)); pendingPacket[0] = '\0'; packetPending = false; }
+  if (packetPending) {
+    localLength = pendingPacketLength;
+    memcpy(localPacket, pendingPacket, localLength);
+    pendingPacketLength = 0;
+    packetPending = false;
+  }
   portEXIT_CRITICAL(&packetMux);
-  if(localPacket[0]) parsePacket(String(localPacket));
+  if (localLength == 0) return;
+
+  if (localLength >= 5 && localPacket[0] == 0x47 &&
+      localPacket[1] == 0x50 && localPacket[2] == 0x58 &&
+      localPacket[3] == 0x4E) {
+    parseBinaryPacket(localPacket, localLength);
+  } else {
+    localPacket[min((uint16_t)(localLength), (uint16_t)511)] = 0;
+    parsePacket(String((const char *)localPacket));
+  }
 }
 static void handleTouch() {
   const uint32_t now=millis();
