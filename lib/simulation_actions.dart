@@ -14,6 +14,7 @@ extension _SimulationActions on _MotoNavScreenState {
       setState(() {
         isSimulating = false;
         currentSpeedKmh = 0.0;
+        hasValidGpsHeading = false;
       });
       return;
     }
@@ -62,7 +63,8 @@ extension _SimulationActions on _MotoNavScreenState {
 
       setState(() {
         currentPos = p1;
-        currentHeading = bearing;
+        currentHeading = (bearing % 360 + 360) % 360;
+        hasValidGpsHeading = true;
         currentSpeedKmh = 54.0;
         simIndex++;
       });
