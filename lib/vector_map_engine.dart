@@ -77,6 +77,9 @@ class VectorRoadTileEngine {
     // Fetch missing tiles concurrently. A failed tile does not discard the
     // valid neighbours already in cache.
     await Future.wait(pending.map(_fetchTile));
+    if (pending.isNotEmpty) {
+      try { await _pruneDiskCache(await _getDiskCacheDirectory()); } catch (_) {}
+    }
     final roads = <VectorRoadFeature>[];
     for (final tile in requested) {
       roads.addAll(_cache['$zoom/${tile.x}/${tile.y}']?.roads ?? const []);
@@ -119,14 +122,15 @@ class VectorRoadTileEngine {
         'tiles.openfreemap.org',
         '/planet/$zoom/${tile.x}/${tile.y}.pbf',
       );
-      final response = await http.get(uri).timeout(const Duration(seconds: 12));
+      final response = await http.get(uri, headers: {
+        'User-Agent': 'GPXMotoNAV/1.0 (Android vector map client)',
+      }).timeout(const Duration(seconds: 12));
       if (response.statusCode != 200 || response.bodyBytes.isEmpty) {
         debugPrint('GPXMotoNAV vector tile HTTP ${response.statusCode} for $key');
         return;
       }
       await file.writeAsBytes(response.bodyBytes, flush: false);
       await _rememberTile(key, tile.x, tile.y, response.bodyBytes);
-      await _pruneDiskCache(directory);
     } catch (error) {
       debugPrint('GPXMotoNAV vector tile failed for $key: $error');
       // Keep the previous cached copy, if any, and retry on a later refresh.
