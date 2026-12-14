@@ -195,7 +195,8 @@ class VectorRoadTileEngine {
             final worldY = tileY + point[1] / extent;
             final longitude = worldX / worldTiles * 360 - 180;
             final mercator = pi * (1 - 2 * worldY / worldTiles);
-            final latitude = atan(sinh(mercator)) * 180 / pi;
+            final sinhMercator = (exp(mercator) - exp(-mercator)) / 2;
+            final latitude = atan(sinhMercator) * 180 / pi;
             points.add(LatLng(latitude, longitude));
           }
           final simplified = _simplifyLine(points, 1.5);
