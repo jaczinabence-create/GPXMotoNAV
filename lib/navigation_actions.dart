@@ -127,7 +127,7 @@ extension _NavigationActions on _MotoNavScreenState {
     List<List<int>> bgSegs = _projectBackgroundRoads(
       userPos: currentPos,
       headingDeg: displayHeading,
-      ways: cachedNearbyWays,
+      ways: cachedNearbyRoads,
       viewRadiusMeters: 210.0,
     );
 
@@ -144,22 +144,23 @@ extension _NavigationActions on _MotoNavScreenState {
       });
     }
 
-    final payload = jsonEncode({
-      "d": stepDistM,
-      "t": turnType,
-      "r": double.parse((remMeters / 1000.0).toStringAsFixed(1)),
-      "s": isSimulating ? 54 : currentSpeedKmh.round(),
-      "u": unitSystem == 'imperial' ? 1 : 0,
-      "l": currentSpeedLimitKmh ?? -1,
-      "h": displayHeading.round(),
-      "p": pts,
-      "b": bgSegs,
-    });
+    final payload = _encodeNavigationPacket(
+      distanceToTurnM: stepDistM,
+      turnType: turnType,
+      remainingKm: remMeters / 1000.0,
+      speedKmh: isSimulating ? 54 : currentSpeedKmh.round(),
+      imperial: unitSystem == 'imperial',
+      speedLimitKmh: currentSpeedLimitKmh ?? -1,
+      headingDeg: displayHeading,
+      routePoints: pts,
+      roadSegments: bgSegs,
+    );
 
     if (navCharacteristic != null) {
       try {
-        await navCharacteristic!
-            .write(utf8.encode(payload), withoutResponse: true);
+        // The packet is capped below the 509-byte ATT payload available at
+        // the negotiated 512-byte MTU.
+        await navCharacteristic!.write(payload, withoutResponse: true);
       } catch (_) {}
     }
   }
@@ -200,21 +201,80 @@ extension _NavigationActions on _MotoNavScreenState {
     return screenPoints;
   }
 
+  List<int> _encodeNavigationPacket({
+    required int distanceToTurnM,
+    required int turnType,
+    required double remainingKm,
+    required int speedKmh,
+    required bool imperial,
+    required int speedLimitKmh,
+    required double headingDeg,
+    required List<List<int>> routePoints,
+    required List<List<int>> roadSegments,
+  }) {
+    final routeCount = min(routePoints.length, 10);
+    final roadCount = min(roadSegments.length, 48);
+    final byteData = ByteData(18 + routeCount * 4 + roadCount * 9);
+    // "GPXN" + protocol version 1.
+    byteData.setUint8(0, 0x47);
+    byteData.setUint8(1, 0x50);
+    byteData.setUint8(2, 0x58);
+    byteData.setUint8(3, 0x4E);
+    byteData.setUint8(4, 1);
+    byteData.setUint16(5, distanceToTurnM.clamp(0, 65535), Endian.little);
+    byteData.setUint8(7, turnType.clamp(0, 3));
+    byteData.setUint8(8, speedKmh.clamp(0, 255));
+    byteData.setInt16(9, speedLimitKmh.clamp(-1, 32767), Endian.little);
+    byteData.setUint16(
+      11,
+      (remainingKm.isFinite ? remainingKm.clamp(0, 6553.5) * 10 : 0)
+          .round()
+          .clamp(0, 65535),
+      Endian.little,
+    );
+    byteData.setUint16(
+      13,
+      (headingDeg.isFinite ? headingDeg.round() : 0).clamp(0, 359),
+      Endian.little,
+    );
+    byteData.setUint8(15, imperial ? 1 : 0);
+    byteData.setUint8(16, routeCount);
+    byteData.setUint8(17, roadCount);
+
+    var offset = 18;
+    for (var i = 0; i < routeCount; i++) {
+      byteData.setInt16(offset, routePoints[i][0].clamp(-205, 205), Endian.little);
+      byteData.setInt16(offset + 2, routePoints[i][1].clamp(-210, 160), Endian.little);
+      offset += 4;
+    }
+    for (var i = 0; i < roadCount; i++) {
+      final segment = roadSegments[i];
+      byteData.setUint8(offset, segment[0].clamp(0, 3));
+      byteData.setInt16(offset + 1, segment[1].clamp(-205, 205), Endian.little);
+      byteData.setInt16(offset + 3, segment[2].clamp(-210, 160), Endian.little);
+      byteData.setInt16(offset + 5, segment[3].clamp(-205, 205), Endian.little);
+      byteData.setInt16(offset + 7, segment[4].clamp(-210, 160), Endian.little);
+      offset += 9;
+    }
+    return byteData.buffer.asUint8List().toList(growable: false);
+  }
+
   List<List<int>> _projectBackgroundRoads({
     required LatLng userPos,
     required double headingDeg,
-    required List<List<LatLng>> ways,
+    required List<VectorRoadFeature> ways,
     double viewRadiusMeters = 210.0,
   }) {
-    // Project OSM geometry into heading-up display coordinates. Select nearest
-    // visible segments rather than the first few returned by Overpass.
     const double metersPerLat = 111320.0;
     final double metersPerLon = 111320.0 * cos(userPos.latitude * pi / 180.0);
-    // Use the same heading-up transform for OSM roads and the route.
     final double headingRad = headingDeg * pi / 180.0;
-    final double cosH = cos(headingRad), sinH = sin(headingRad);
-    final double scale = 175.0 / viewRadiusMeters;
-    final candidates = <({double distance, int wayIndex, List<int> segment})>[];
+    final cosH = cos(headingRad), sinH = sin(headingRad);
+    final scale = 175.0 / viewRadiusMeters;
+    final candidates = <({
+      double score,
+      int wayIndex,
+      List<int> segment,
+    })>[];
 
     List<double> project(LatLng point) {
       final dx = (point.longitude - userPos.longitude) * metersPerLon;
@@ -224,8 +284,6 @@ extension _NavigationActions on _MotoNavScreenState {
       return [right * scale, -forward * scale];
     }
 
-    // Liang-Barsky clipping preserves roads crossing the viewport even when
-    // both source vertices are outside it.
     List<double>? clip(double x1, double y1, double x2, double y2) {
       const xmin = -205.0, xmax = 205.0, ymin = -210.0, ymax = 160.0;
       final dx = x2 - x1, dy = y2 - y1;
@@ -252,30 +310,42 @@ extension _NavigationActions on _MotoNavScreenState {
 
     for (var wayIndex = 0; wayIndex < ways.length; wayIndex++) {
       final way = ways[wayIndex];
-      for (var i = 0; i < way.length - 1; i++) {
-        final a = project(way[i]), b = project(way[i + 1]);
+      for (var i = 0; i < way.points.length - 1; i++) {
+        final a = project(way.points[i]);
+        final b = project(way.points[i + 1]);
         final line = clip(a[0], a[1], b[0], b[1]);
         if (line == null) continue;
-        final length = (line[2] - line[0]).abs() + (line[3] - line[1]).abs();
-        if (length < 3.0) continue;
-        final mx = (line[0] + line[2]) / 2, my = (line[1] + line[3]) / 2;
-        candidates.add((distance: mx * mx + my * my, wayIndex: wayIndex, segment: [
-          line[0].round(), line[1].round(), line[2].round(), line[3].round()
-        ]));
+        final dx = line[2] - line[0], dy = line[3] - line[1];
+        if (dx * dx + dy * dy < 5.0) continue;
+        final mx = (line[0] + line[2]) / 2;
+        final my = (line[1] + line[3]) / 2;
+        // Keep nearby roads first, with a modest preference for important roads.
+        final score = mx * mx + my * my - way.style * 100.0;
+        candidates.add((
+          score: score,
+          wayIndex: wayIndex,
+          segment: [
+            way.style,
+            line[0].round(), line[1].round(),
+            line[2].round(), line[3].round(),
+          ],
+        ));
       }
     }
-    candidates.sort((a, b) => a.distance.compareTo(b.distance));
-    // A dense OSM way can contain dozens of tiny segments. Limit each way's
-    // contribution so one nearby road cannot crowd every cross street out.
+
+    candidates.sort((a, b) => a.score.compareTo(b.score));
     final perWay = <int, int>{};
     final selected = <List<int>>[];
+    final seen = <String>{};
     for (final item in candidates) {
-      final count = perWay[item.wayIndex] ?? 0;
-      if (count >= 6) continue;
-      perWay[item.wayIndex] = count + 1;
+      if ((perWay[item.wayIndex] ?? 0) >= 10) continue;
+      final key = item.segment.join(',');
+      if (!seen.add(key)) continue;
+      perWay[item.wayIndex] = (perWay[item.wayIndex] ?? 0) + 1;
       selected.add(item.segment);
-      if (selected.length >= 16) break;
+      if (selected.length >= 48) break;
     }
     return selected;
   }
+
 }
