@@ -35,8 +35,9 @@ The legacy compact JSON keys remain accepted by the firmware for compatibility: 
 - Android fetches Mapbox Streets v8 vector tiles (`mapbox.mapbox-streets-v8`) around the current position.
 - Road geometries and road classes are decoded on the phone, clipped to the circular display viewport, ranked and projected into heading-up screen coordinates.
 - The phone keeps an in-memory LRU plus a 32 MB disk cache. Tile files are reused for up to 12 hours.
+- The S3 navigation map displays OpenFreeMap / OpenMapTiles / OSM attribution.
 - The display receives only compact screen-space road segments and draws them; it does not parse map tiles or calculate geographic projections.
-- Mapbox Streets v8 does not expose a general `maxspeed` field in its documented road schema. Speed-limit lookup therefore remains a separate OpenStreetMap lookup until a suitable speed-limit source is selected.
+- OpenMapTiles does not provide a dependable general `maxspeed` attribute. Speed-limit lookup therefore remains a separate OpenStreetMap lookup.
 
 ## S3 → phone IMU notifications
 
