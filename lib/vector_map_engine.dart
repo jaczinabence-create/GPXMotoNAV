@@ -84,6 +84,7 @@ class VectorRoadTileEngine {
     for (final tile in requested) {
       roads.addAll(_cache['$zoom/${tile.x}/${tile.y}']?.roads ?? const []);
     }
+    debugPrint('GPXMotoNAV vector map: ${requested.length} tiles, ${roads.length} road features');
     return roads;
   }
 
@@ -123,11 +124,15 @@ class VectorRoadTileEngine {
         {'access_token': accessToken},
       );
       final response = await http.get(uri).timeout(const Duration(seconds: 12));
-      if (response.statusCode != 200 || response.bodyBytes.isEmpty) return;
+      if (response.statusCode != 200 || response.bodyBytes.isEmpty) {
+        debugPrint('GPXMotoNAV vector tile HTTP ${response.statusCode} for $key');
+        return;
+      }
       await file.writeAsBytes(response.bodyBytes, flush: false);
       await _rememberTile(key, tile.x, tile.y, response.bodyBytes);
       await _pruneDiskCache(directory);
-    } catch (_) {
+    } catch (error) {
+      debugPrint('GPXMotoNAV vector tile failed for $key: $error');
       // Keep the previous cached copy, if any, and retry on a later refresh.
     }
   }
