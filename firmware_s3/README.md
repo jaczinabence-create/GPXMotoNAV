@@ -15,8 +15,10 @@ The merged image is intended to be flashed at offset 0x0 with esptool. Split ima
 - QMI8658 accelerometer and gyroscope sampling.
 - On-device stationary calibration with 200 samples and Preferences persistence.
 - BLE GATT service/characteristic compatible with the existing Android app UUIDs.
-- Legacy compact JSON payload parsing: d, t, r, s, u, l, h, p, b.
-- Projected road and route line rendering in a circular map field.
+- Versioned compact binary BLE navigation frames (up to 48 road segments) with legacy JSON compatibility.
+- Android-side Mapbox Streets v8 vector tile decoding, road-class styling, viewport clipping and heading-up projection.
+- Android in-memory and 32 MB disk tile caches with a 12-hour refresh window.
+- Projected route and layered road rendering in the circular map field.
 
 ## Hardware validation required
 
