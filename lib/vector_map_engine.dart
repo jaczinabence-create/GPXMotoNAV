@@ -93,10 +93,10 @@ class VectorRoadTileEngine {
         Directory('${(await getTemporaryDirectory()).path}/gpxmotonav_vector_tiles');
   }
 
-  Future<void> _rememberTile(String key, int x, int y, Uint8List bytes) async {
+  Future<void> _rememberTile(String key, int x, int y, Uint8List bytes, {DateTime? storedAt}) async {
     final roads = await _decodeRoadTile(bytes, x, y, zoom);
     _cache.remove(key);
-    _cache[key] = _CachedRoadTile(DateTime.now(), roads);
+    _cache[key] = _CachedRoadTile(storedAt ?? DateTime.now(), roads);
     while (_cache.length > maxCachedTiles) {
       _cache.remove(_cache.keys.first);
     }
@@ -113,7 +113,7 @@ class VectorRoadTileEngine {
         if (DateTime.now().difference(modified) <= tileTtl) {
           final bytes = await file.readAsBytes();
           if (bytes.isNotEmpty) {
-            await _rememberTile(key, tile.x, tile.y, bytes);
+            await _rememberTile(key, tile.x, tile.y, bytes, storedAt: modified);
             return;
           }
         }
@@ -198,9 +198,10 @@ class VectorRoadTileEngine {
             final latitude = atan(sinh(mercator)) * 180 / pi;
             points.add(LatLng(latitude, longitude));
           }
-          if (points.length >= 2) {
+          final simplified = _simplifyLine(points, 1.5);
+          if (simplified.length >= 2) {
             output.add(VectorRoadFeature(
-              points: points,
+              points: simplified,
               style: style,
               id: '${feature.id}-${partIndex++}',
             ));
@@ -209,6 +210,55 @@ class VectorRoadTileEngine {
       }
     }
     return output;
+  }
+
+  /// Douglas-Peucker simplification in local metres. The display is roughly
+  /// one metre per pixel, so sub-pixel geometry detail only wastes BLE bytes.
+  static List<LatLng> _simplifyLine(List<LatLng> points, double toleranceM) {
+    if (points.length <= 2) return points;
+    final origin = points.first;
+    final cosLat = cos(origin.latitude * pi / 180);
+    final xy = points.map((point) => (
+      x: (point.longitude - origin.longitude) * 111320.0 * cosLat,
+      y: (point.latitude - origin.latitude) * 111320.0,
+    )).toList();
+    final keep = List<bool>.filled(points.length, false);
+    keep[0] = true;
+    keep[points.length - 1] = true;
+    final stack = <(int, int)>[(0, points.length - 1)];
+    final toleranceSquared = toleranceM * toleranceM;
+    while (stack.isNotEmpty) {
+      final range = stack.removeLast();
+      final start = range.$1, end = range.$2;
+      final a = xy[start], b = xy[end];
+      final dx = b.x - a.x, dy = b.y - a.y;
+      final lengthSquared = dx * dx + dy * dy;
+      var maximum = toleranceSquared;
+      var index = -1;
+      for (var i = start + 1; i < end; i++) {
+        final point = xy[i];
+        final t = lengthSquared == 0
+            ? 0.0
+            : (((point.x - a.x) * dx + (point.y - a.y) * dy) /
+                lengthSquared).clamp(0.0, 1.0);
+        final px = a.x + t * dx, py = a.y + t * dy;
+        final ex = point.x - px, ey = point.y - py;
+        final distanceSquared = ex * ex + ey * ey;
+        if (distanceSquared > maximum) {
+          maximum = distanceSquared;
+          index = i;
+        }
+      }
+      if (index >= 0) {
+        keep[index] = true;
+        stack.add((start, index));
+        stack.add((index, end));
+      }
+    }
+    return [
+      for (var i = 0; i < points.length; i++)
+        if (keep[i]) points[i],
+    ];
   }
 
   static int _styleForClass(String roadClass) {
