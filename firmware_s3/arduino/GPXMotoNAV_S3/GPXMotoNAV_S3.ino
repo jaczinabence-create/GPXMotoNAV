@@ -106,7 +106,7 @@ uint16_t calibrationSamples = 0;
 static constexpr uint16_t CALIBRATION_REQUIRED = 200;
 double sumAx = 0, sumAy = 0, sumAz = 0, sumGx = 0, sumGy = 0, sumGz = 0;
 float gyroBiasZ = 0, referenceAx = 0, referenceAy = 0, referenceAz = 1;
-uint32_t lastImuMs = 0, lastDrawMs = 0, lastTouchMs = 0, lastCalibrationSampleMs = 0, lastNotifyMs = 0;
+uint32_t lastImuMs = 0, lastDrawMs = 0, lastTouchMs = 0, lastCalibrationSampleMs = 0, lastNotifyMs = 0, calibrationStartedMs = 0;
 
 class ServerCallbacks : public BLEServerCallbacks {
   void onConnect(BLEServer *) override { bleConnected = true; }
@@ -159,10 +159,9 @@ static void turnArrow(int type, int cx, int cy) {
 static void drawNavigationBase() {
   gfx->fillScreen(BLACK);
   header("RIDE");
-  const int cx=233, cy=220, radius=164;
-  gfx->fillCircle(cx,cy,radius,0x0861);
-  gfx->drawCircle(cx,cy,radius,0x39C7);
-  gfx->drawCircle(cx,cy,radius-2,0x2104);
+  // The navigation map uses the entire 466x466 square framebuffer.
+  // The physical AMOLED is round; its black corners naturally disappear into the bezel.
+  // Keep the map background pure black and avoid an inset circular map window.
 
   // Compact, complete manoeuvre panels above the map.
   gfx->fillRoundRect(16,52,142,76,14,PANEL);
@@ -198,20 +197,20 @@ static void drawNavigation() {
     drawNavigationBase();
   }
 
-  const int cx=233, cy=220;
-  // Nearby roads are deliberately brighter so they remain visible on the dark map.
+  const int cx=233, cy=225;
+  // Roads occupy the full available map area, with stronger contrast on pure black.
   for (uint8_t i=0;i<nav.roadCount;i++) {
     auto &s=nav.roads[i];
-    gfx->drawLine(cx+s.x1,cy+s.y1,cx+s.x2,cy+s.y2,0x7BEF);
+    gfx->drawLine(cx+s.x1,cy+s.y1,cx+s.x2,cy+s.y2,0xBDF7);
   }
-  // Wide route stroke with a darker underlay for strong contrast.
+  // Ten-pixel route stroke with a bright centre line for visibility at a glance.
   for (uint8_t i=1;i<nav.routeCount;i++) {
     int x1=cx+nav.route[i-1].x, y1=cy+nav.route[i-1].y;
     int x2=cx+nav.route[i].x, y2=cy+nav.route[i].y;
-    for(int off=-4;off<=4;off++) gfx->drawLine(x1,y1+off,x2,y2+off,off==0?WHITE:ROUTE);
+    for(int off=-5;off<=5;off++) gfx->drawLine(x1,y1+off,x2,y2+off,off==0?WHITE:ROUTE);
   }
-  gfx->fillCircle(cx,cy,8,WHITE);
-  gfx->fillTriangle(cx,cy-19,cx-8,cy+3,cx+8,cy+3,GOLD);
+  gfx->fillCircle(cx,cy,9,WHITE);
+  gfx->fillTriangle(cx,cy-21,cx-9,cy+4,cx+9,cy+4,GOLD);
 
   // Dynamic turn/distance fields are cleared locally, never by clearing the panel.
   gfx->fillRect(22,78,130,44,PANEL);
@@ -238,15 +237,19 @@ static void drawNavigation() {
   else if(nav.distanceM >= 1000) gfx->printf("%.1f km",nav.distanceM/1000.0f);
   else gfx->printf("%d m",nav.distanceM);
 
-  gfx->fillRect(32,370,168,44,PANEL);
-  gfx->setTextSize(4); gfx->setTextColor(WHITE); gfx->setCursor(47,371);
-  gfx->print(nav.imperial ? (int)round(nav.speedKmh*0.621371f) : nav.speedKmh);
-  gfx->setTextSize(1); gfx->setTextColor(GOLD); gfx->setCursor(151,400);
-  gfx->print(nav.imperial?"mph":"km/h");
+  gfx->fillRoundRect(24,365,184,55,12,PANEL);
+  char speedText[8]; snprintf(speedText,sizeof(speedText),"%d",nav.imperial?(int)round(nav.speedKmh*0.621371f):nav.speedKmh);
+  gfx->setTextSize(4); gfx->setTextColor(WHITE);
+  int16_t sx,sy; uint16_t sw,sh; gfx->getTextBounds(speedText,0,0,&sx,&sy,&sw,&sh);
+  gfx->setCursor(24+(184-(int)sw)/2,369); gfx->print(speedText);
+  gfx->setTextSize(1); gfx->setTextColor(GOLD);
+  gfx->getTextBounds(nav.imperial?"mph":"km/h",0,0,&sx,&sy,&sw,&sh);
+  gfx->setCursor(24+(184-(int)sw)/2,405); gfx->print(nav.imperial?"mph":"km/h");
 
   // UK-style speed-limit sign: white face, red border, large black number.
-  gfx->fillCircle(350,392,25,0xF800);
-  gfx->fillCircle(350,392,20,WHITE);
+  gfx->fillRoundRect(258,365,184,55,12,PANEL);
+  gfx->fillCircle(350,392,27,0xF800);
+  gfx->fillCircle(350,392,21,WHITE);
   gfx->setTextColor(BLACK); gfx->setTextSize(3);
   if(nav.speedLimitKmh<0) gfx->setCursor(337,382), gfx->print("--");
   else {
@@ -267,16 +270,12 @@ static void drawNavigation() {
 }
 static void drawTelemetry() {
   gfx->fillScreen(BLACK); header("TELEMETRY");
-  gfx->drawCircle(233,218,154,0x39C7); gfx->drawCircle(233,218,151,0x2104);
-  gfx->setTextColor(MUTED); gfx->setTextSize(2); centered("LEAN ANGLE",91,2,MUTED);
+  gfx->setTextColor(MUTED); gfx->setTextSize(2); centered("LEAN ANGLE",133,2,MUTED);
   char lean[20]; snprintf(lean,sizeof(lean),"%.1f",motion.filteredLeanDeg);
-  centered(lean,157,6,GOLD); centered("DEGREES",230,1,MUTED);
+  centered(lean,190,7,GOLD);
+  centered("DEGREES",285,1,MUTED);
   gfx->setTextColor(motion.online?GREEN:RED); gfx->setTextSize(1);
-  centered(motion.online?"IMU ONLINE":"IMU NOT DETECTED",290,1,motion.online?GREEN:RED);
-  gfx->fillRoundRect(105,345,256,62,14,PANEL);
-  gfx->drawRoundRect(105,345,256,62,14,GOLD);
-  centered(calibrationValid?"RECALIBRATE IMU":"CALIBRATE IMU",369,2,GOLD);
-  centered("Keep motorcycle upright and still",418,1,MUTED);
+  centered(motion.online?(calibrationValid?"CALIBRATED":"NOT CALIBRATED"):"IMU NOT DETECTED",345,1,motion.online?GREEN:RED);
   footer();
 }
 static void drawCalibration() {
@@ -302,6 +301,7 @@ static void setPage(Page p) { currentPage=p; renderPage(); }
 static void startCalibration() {
   if(!motion.online) { calibrationUnstable=true; renderPage(); return; }
   calibrationRunning=true; calibrationValid=false; calibrationUnstable=false; calibrationSamples=0;
+  calibrationStartedMs=millis();
   sumAx=sumAy=sumAz=sumGx=sumGy=sumGz=0; lastCalibrationSampleMs=0; renderPage();
 }
 static void finishCalibration() {
@@ -319,12 +319,21 @@ static void collectCalibrationSample() {
   lastCalibrationSampleMs=millis();
   float amag=sqrtf(motion.ax*motion.ax+motion.ay*motion.ay+motion.az*motion.az);
   float gmag=sqrtf(motion.gx*motion.gx+motion.gy*motion.gy+motion.gz*motion.gz);
-  if(!isfinite(amag)||!isfinite(gmag)||amag<0.90f||amag>1.10f||gmag>3.0f) {
-    calibrationRunning=false; calibrationUnstable=true; calibrationSamples=0; renderPage(); return;
+  // Ignore occasional sensor noise/movement instead of aborting the whole calibration.
+  // A wider tolerance is appropriate for a board resting on a normal tabletop.
+  const bool sampleStable=isfinite(amag)&&isfinite(gmag)&&amag>=0.80f&&amag<=1.20f&&gmag<=8.0f;
+  if(!sampleStable) {
+    if(millis()-calibrationStartedMs>20000 && calibrationSamples<CALIBRATION_REQUIRED) {
+      calibrationRunning=false; calibrationUnstable=true; renderPage();
+    }
+    return;
   }
   sumAx+=motion.ax; sumAy+=motion.ay; sumAz+=motion.az;
   sumGx+=motion.gx; sumGy+=motion.gy; sumGz+=motion.gz; calibrationSamples++;
   if(calibrationSamples>=CALIBRATION_REQUIRED) finishCalibration();
+  else if(millis()-calibrationStartedMs>20000) {
+    calibrationRunning=false; calibrationUnstable=true; renderPage();
+  }
 }
 static void updateImu() {
   if(!motion.online || !imu.getDataReady()) return;
@@ -463,7 +472,6 @@ static void handleTouch() {
     return;
   }
   int px=touchLastX, py=touchLastY;
-  if(currentPage==PAGE_TELEMETRY && py>=335 && py<=410) { setPage(PAGE_CALIBRATION); startCalibration(); return; }
   if(currentPage==PAGE_CALIBRATION && py>160 && py<330 && !calibrationRunning) { startCalibration(); return; }
   if(py>405) { if(px<166)setPage(PAGE_NAV); else if(px<300)setPage(PAGE_TELEMETRY); else setPage(PAGE_CALIBRATION); }
 }
