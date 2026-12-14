@@ -144,7 +144,7 @@ extension _NavigationActions on _MotoNavScreenState {
       });
     }
 
-    final payload = _encodeNavigationPacket(
+    final binaryFrame = _encodeNavigationPacket(
       distanceToTurnM: stepDistM,
       turnType: turnType,
       remainingKm: remMeters / 1000.0,
@@ -155,6 +155,9 @@ extension _NavigationActions on _MotoNavScreenState {
       routePoints: pts,
       roadSegments: bgSegs,
     );
+    // ASCII Base64 envelope keeps embedded zero bytes intact through the
+    // ESP32 Arduino BLE String callback while staying below the 509-byte MTU.
+    final payload = utf8.encode('!${base64Encode(binaryFrame)}');
 
     if (navCharacteristic != null) {
       try {
@@ -213,7 +216,7 @@ extension _NavigationActions on _MotoNavScreenState {
     required List<List<int>> roadSegments,
   }) {
     final routeCount = min(routePoints.length, 10);
-    final roadCount = min(roadSegments.length, 48);
+    final roadCount = min(roadSegments.length, 35);
     final byteData = ByteData(18 + routeCount * 4 + roadCount * 9);
     // "GPXN" + protocol version 1.
     byteData.setUint8(0, 0x47);
