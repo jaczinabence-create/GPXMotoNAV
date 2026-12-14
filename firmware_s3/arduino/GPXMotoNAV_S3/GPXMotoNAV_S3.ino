@@ -453,7 +453,8 @@ static int16_t readI16LE(const uint8_t *p) {
   return (int16_t)readU16LE(p);
 }
 
-// Versioned compact navigation frame. Maximum frame is 490 bytes at 48 roads.
+// Versioned compact navigation frame. Parser accepts up to 48 roads; current
+// Base64-wrapped Android sender caps its raw frame at 373 bytes / 35 roads.
 static void parseBinaryPacket(const uint8_t *p, uint16_t length) {
   if (length < 18 || p[4] != 1) return;
   const uint8_t routeCount = min((uint8_t)10, p[16]);
