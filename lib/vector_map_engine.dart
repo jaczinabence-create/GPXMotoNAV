@@ -174,12 +174,15 @@ class VectorRoadTileEngine {
     final tile = await VectorTile.fromBytes(bytes: bytes);
     final output = <VectorRoadFeature>[];
     final worldTiles = 1 << z;
+    var transportationFeatures = 0;
+    final layerNames = tile.layers.map((layer) => layer.name).join(',');
 
     for (final layer in tile.layers) {
       if (layer.name != 'transportation') continue;
       final extent = layer.extent > 0 ? layer.extent : 4096;
       for (final feature in layer.features) {
         if (feature.type?.name != 'LINESTRING') continue;
+        transportationFeatures++;
         final properties = feature.decodeProperties();
         final roadClass = properties['class']?.stringValue ?? 'street';
         final style = _styleForClass(roadClass);
@@ -210,6 +213,9 @@ class VectorRoadTileEngine {
         }
       }
     }
+    debugPrint('GPXMotoNAV tile $tileX/$tileY layers=[$layerNames], '
+        'transportation line features=$transportationFeatures, '
+        'decoded roads=${output.length}');
     return output;
   }
 
