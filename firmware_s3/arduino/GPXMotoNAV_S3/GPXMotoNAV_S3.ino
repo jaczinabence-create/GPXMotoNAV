@@ -135,6 +135,77 @@ static void centered(const char *s, int16_t y, uint8_t size, uint16_t color) {
   gfx->getTextBounds(s, 0, y, &x1, &y1, &w, &h);
   gfx->setCursor((LCD_WIDTH - (int16_t)w) / 2, y); gfx->print(s);
 }
+
+static uint8_t bootEase(float t) {
+  t = constrain(t, 0.0f, 1.0f);
+  const float eased = t * t * (3.0f - 2.0f * t);
+  return (uint8_t)(eased * 255.0f);
+}
+
+// Standalone ESP32 version of the Android startup identity animation:
+// left-to-right logo reveal, warm gold light bar, then the tagline.
+static void playBootAnimation() {
+  if (!gfx) return;
+  const char *brandLeft = "GPX";
+  const char *brandRight = "motoNAV";
+  const char *tagline = "RIDE  •  EXPLORE  •  NAVIGATE";
+  int16_t x1, y1; uint16_t leftW, leftH, rightW, rightH;
+  gfx->setTextSize(3);
+  gfx->getTextBounds(brandLeft, 0, 0, &x1, &y1, &leftW, &leftH);
+  gfx->getTextBounds(brandRight, 0, 0, &x1, &y1, &rightW, &rightH);
+  const int titleWidth = leftW + rightW + 8;
+  const int titleX = (LCD_WIDTH - titleWidth) / 2;
+  const int titleY = 192;
+  const int totalFrames = 56;
+
+  for (int frame = 0; frame <= totalFrames; ++frame) {
+    const float t = (float)frame / totalFrames;
+    const float reveal = t < 0.70f ? t / 0.70f : 1.0f;
+    const int revealX = titleX + (int)(titleWidth * bootEase(reveal) / 255.0f);
+
+    gfx->fillScreen(BLACK);
+    gfx->setTextSize(3);
+    gfx->setTextColor(GOLD);
+    gfx->setCursor(titleX, titleY);
+    gfx->print(brandLeft);
+    gfx->setTextColor(WHITE);
+    gfx->print(brandRight);
+
+    if (revealX < LCD_WIDTH) {
+      gfx->fillRect(revealX, titleY - 8, LCD_WIDTH - revealX, 48, BLACK);
+    }
+
+    const float light = constrain((t - 0.42f) / 0.24f, 0.0f, 1.0f);
+    const uint8_t glow = bootEase(light);
+    const uint16_t lineColor = (uint16_t)(
+      (((uint16_t)(glow >> 3)) << 11) |
+      (((uint16_t)((glow * 175 / 255) >> 2)) << 5) |
+      ((uint16_t)(glow >> 3))
+    );
+    const int lineWidth = (int)(190.0f * bootEase(light) / 255.0f);
+    if (lineWidth > 0) {
+      const int lineX = (LCD_WIDTH - lineWidth) / 2;
+      gfx->drawFastHLine(lineX, 254, lineWidth, lineColor);
+      if (glow > 100) gfx->drawFastHLine(lineX, 253, lineWidth, lineColor);
+    }
+
+    const float taglineProgress = constrain((t - 0.62f) / 0.30f, 0.0f, 1.0f);
+    const size_t visibleChars = (size_t)(strlen(tagline) * taglineProgress);
+    gfx->setTextSize(1);
+    gfx->setTextColor(MUTED);
+    const int tagX = (LCD_WIDTH - (int)strlen(tagline) * 6) / 2;
+    gfx->setCursor(tagX, 278);
+    for (size_t i = 0; i < visibleChars; ++i) {
+      if (tagline[i] == '•') gfx->setTextColor(GOLD);
+      else if (tagline[i] != ' ') gfx->setTextColor((i % 2) ? GOLD : MUTED);
+      gfx->write((uint8_t)tagline[i]);
+    }
+    gfx->flush();
+    delay(50);
+  }
+  delay(350);
+}
+
 static void header(const char *label) {
   gfx->fillRect(0, 0, LCD_WIDTH, 42, BLACK);
   gfx->setTextSize(2); gfx->setTextColor(GOLD); gfx->setCursor(28, 14); gfx->print("GPX");
@@ -636,7 +707,9 @@ void setup() {
   prefs.begin("motonav",true); calibrationValid=prefs.getBool("calok",false);
   if(calibrationValid) { referenceAx=prefs.getFloat("gax",0); referenceAy=prefs.getFloat("gay",0); referenceAz=prefs.getFloat("gaz",1); gyroBiasZ=prefs.getFloat("gbz",0); }
   prefs.end();
-  initBluetooth(); Serial.println("BLE advertising as GPXMotoNAV-ESP32"); delay(500); renderPage();
+  initBluetooth(); Serial.println("BLE advertising as GPXMotoNAV-ESP32"); delay(250);
+  playBootAnimation();
+  renderPage();
 }
 void loop() {
   updateImu(); notifyImu(); processPacket(); handleTouch();
