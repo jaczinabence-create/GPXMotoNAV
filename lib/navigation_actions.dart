@@ -44,6 +44,18 @@ extension _NavigationActions on _MotoNavScreenState {
       }
     }
 
+    // Prefer real course-over-ground while moving. At low speed or when the
+    // location provider reports an invalid heading, derive orientation from
+    // the active route segment so the display never remains stuck at north.
+    double displayHeading = currentHeading;
+    final int headingNext = min(closestIdx + 1, routePoints.length - 1);
+    if (routePoints.length > 1 &&
+        (isSimulating || currentSpeedKmh < 5.0 ||
+         !displayHeading.isFinite || displayHeading < 0 || displayHeading > 360)) {
+      displayHeading = distCalc.bearing(routePoints[closestIdx], routePoints[headingNext]);
+    }
+    displayHeading = (displayHeading % 360 + 360) % 360;
+
     int turnType = 0;
     int stepDistM = 0;
 
@@ -101,14 +113,14 @@ extension _NavigationActions on _MotoNavScreenState {
 
     List<List<int>> pts = _projectRouteToDisplay(
       userPos: currentPos,
-      headingDeg: currentHeading,
+      headingDeg: displayHeading,
       route: upcoming,
       viewRadiusMeters: 210.0,
     );
 
     List<List<int>> bgSegs = _projectBackgroundRoads(
       userPos: currentPos,
-      headingDeg: currentHeading,
+      headingDeg: displayHeading,
       ways: cachedNearbyWays,
       viewRadiusMeters: 210.0,
     );
@@ -133,7 +145,7 @@ extension _NavigationActions on _MotoNavScreenState {
       "s": isSimulating ? 54 : currentSpeedKmh.round(),
       "u": unitSystem == 'imperial' ? 1 : 0,
       "l": currentSpeedLimitKmh ?? -1,
-      "h": currentHeading.round(),
+      "h": displayHeading.round(),
       "p": pts,
       "b": bgSegs,
     });
@@ -244,6 +256,6 @@ extension _NavigationActions on _MotoNavScreenState {
       }
     }
     candidates.sort((a, b) => a.distance.compareTo(b.distance));
-    return candidates.take(10).map((item) => item.segment).toList();
+    return candidates.take(16).map((item) => item.segment).toList();
   }
 }
