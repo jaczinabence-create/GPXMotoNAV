@@ -6,11 +6,40 @@ The phone remains the GPS/navigation source; the S3 board provides display and I
 - Service: `4fafc201-1fb5-459e-8fcc-c5c9c331914b`
 - Characteristic: `beb5483e-36e1-4688-b7f5-ea07361b26a8`
 - One characteristic supports phone writes (navigation) and device notifications (IMU).
+- The phone requests a 512-byte ATT MTU before sending navigation frames.
 
-## Phone → S3 navigation
-Legacy compact JSON keys remain supported: `d` distance to next manoeuvre (m), `t` turn type, `r` remaining route (km), `s` speed (km/h), `u` imperial flag, `l` speed limit (km/h; negative unavailable), `h` heading, `p` route points, `b` road segments.
+## Phone → S3 navigation (binary v1)
+
+The current Android app sends a compact little-endian binary frame. The first four bytes are the ASCII signature `GPXN`; byte 4 is protocol version `1`. The maximum frame is 490 bytes and fits within the 509-byte ATT payload at MTU 512.
+
+| Offset | Type | Meaning |
+|---:|---|---|
+| 0–3 | 4 bytes | `GPXN` signature |
+| 4 | uint8 | Version = 1 |
+| 5–6 | uint16 | Distance to next manoeuvre, metres |
+| 7 | uint8 | Turn: 0 straight, 1 left, 2 right, 3 arrive |
+| 8 | uint8 | Speed, km/h |
+| 9–10 | int16 | Speed limit, km/h; -1 means unavailable |
+| 11–12 | uint16 | Remaining route, deci-kilometres |
+| 13–14 | uint16 | Heading, degrees |
+| 15 | uint8 | Bit 0 = imperial units |
+| 16 | uint8 | Route point count (0–10) |
+| 17 | uint8 | Road segment count (0–48) |
+
+Route points follow the header. Each point is two signed little-endian int16 values (x, y), in display-relative pixels. Road segments follow the route points. Each segment is one style byte (0 local/service, 1 secondary/tertiary, 2 primary, 3 trunk/motorway), followed by four signed little-endian int16 values (x1, y1, x2, y2).
+
+The legacy compact JSON keys remain accepted by the firmware for compatibility: `d`, `t`, `r`, `s`, `u`, `l`, `h`, `p`, `b`. JSON road segments use the default local-road style.
+
+## Map data pipeline
+
+- Android fetches Mapbox Streets v8 vector tiles (`mapbox.mapbox-streets-v8`) around the current position.
+- Road geometries and road classes are decoded on the phone, clipped to the circular display viewport, ranked and projected into heading-up screen coordinates.
+- The phone keeps an in-memory LRU plus a 32 MB disk cache. Tile files are reused for up to 12 hours.
+- The display receives only compact screen-space road segments and draws them; it does not parse map tiles or calculate geographic projections.
+- Mapbox Streets v8 does not expose a general `maxspeed` field in its documented road schema. Speed-limit lookup therefore remains a separate OpenStreetMap lookup until a suitable speed-limit source is selected.
 
 ## S3 → phone IMU notifications
+
 The S3 sends a versioned JSON packet at up to 20 Hz:
 ```json
 {"v":2,"type":"imu","online":true,"calibrated":true,"lean":0.0,"ax":0.0,"ay":0.0,"az":1.0,"gx":0.0,"gy":0.0,"gz":0.0}
