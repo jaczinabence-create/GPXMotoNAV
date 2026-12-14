@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
@@ -10,6 +11,7 @@ import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'vector_map_engine.dart';
 import 'startup_screen.dart';
 import 'racing_ui.dart';
 part 'location_actions.dart';
@@ -182,7 +184,9 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
   double totalRemainingKm = 0.0;
   int totalEtaMin = 0;
 
-  List<List<LatLng>> cachedNearbyWays = [];
+  final VectorRoadTileEngine vectorRoadTileEngine =
+      VectorRoadTileEngine(accessToken: mapboxToken);
+  List<VectorRoadFeature> cachedNearbyRoads = [];
   LatLng? lastWaysFetchPos;
   bool isFetchingWays = false;
   DateTime? lastWaysFetchAt;
