@@ -1,5 +1,6 @@
 import 'dart:collection';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -113,7 +114,7 @@ class VectorRoadTileEngine {
     final lat = point.latitude.clamp(-85.05112878, 85.05112878) * pi / 180;
     final x = ((point.longitude + 180) / 360 * n).floor();
     final y = ((1 - log(tan(lat) + 1 / cos(lat)) / pi) / 2 * n).floor();
-    return (x: x.clamp(0, n - 1), y: y.clamp(0, n - 1));
+    return (x: x.clamp(0, n - 1).toInt(), y: y.clamp(0, n - 1).toInt());
   }
 
   static Future<List<VectorRoadFeature>> _decodeRoadTile(
