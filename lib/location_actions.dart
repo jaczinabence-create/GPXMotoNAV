@@ -48,18 +48,18 @@ extension _LocationActions on _MotoNavScreenState {
   Future<void> _fetchSpeedLimitIfNeeded(LatLng center) async {
     final now = DateTime.now();
     if (lastSpeedLimitFetch != null &&
-        now.difference(lastSpeedLimitFetch!).inSeconds < 25) {
-      return;
-    }
+        now.difference(lastSpeedLimitFetch!).inSeconds < 25) return;
     if (lastSpeedLimitPosition != null) {
       const Distance distance = Distance();
       if (distance.as(LengthUnit.Meter, lastSpeedLimitPosition!, center) < 45) return;
     }
     lastSpeedLimitFetch = now;
     lastSpeedLimitPosition = center;
+    // Request road geometry, not way-centres: the centre of a long road can be
+    // hundreds of metres away from the rider even when the road is adjacent.
     final query = '[out:json][timeout:8];'
-        'way(around:45,${center.latitude},${center.longitude})'
-        '["highway"]["maxspeed"];out center tags;';
+        'way(around:70,${center.latitude},${center.longitude})'
+        '["highway"]["maxspeed"];out geom tags;';
     final endpoints = [
       'https://overpass-api.de/api/interpreter',
       'https://overpass.kumi.systems/api/interpreter',
@@ -78,30 +78,30 @@ extension _LocationActions on _MotoNavScreenState {
           for (final element in elements) {
             final tags = element['tags'] as Map?;
             final raw = tags?['maxspeed']?.toString();
-            final centerData = element['center'] as Map?;
-            if (raw == null || centerData == null) continue;
-            final match = RegExp(r'(\d+(?:\.\d+)?)').firstMatch(raw);
+            final geometry = element['geometry'] as List? ?? [];
+            if (raw == null || geometry.isEmpty) continue;
+            final match = RegExp(r'(\\d+(?:\\.\\d+)?)').firstMatch(raw);
             if (match == null) continue;
             double value = double.parse(match.group(1)!);
             if (raw.toLowerCase().contains('mph')) value *= 1.609344;
-            final lat = (centerData['lat'] as num).toDouble();
-            final lon = (centerData['lon'] as num).toDouble();
-            final meters = Geolocator.distanceBetween(center.latitude, center.longitude, lat, lon);
-            if (meters < nearest) {
-              nearest = meters;
-              foundLimit = value.round();
+            for (final point in geometry) {
+              final lat = (point['lat'] as num).toDouble();
+              final lon = (point['lon'] as num).toDouble();
+              final meters = Geolocator.distanceBetween(
+                center.latitude, center.longitude, lat, lon);
+              if (meters < nearest) {
+                nearest = meters;
+                foundLimit = value.round();
+              }
             }
           }
+          if (nearest > 70) foundLimit = null;
           if (mounted && currentSpeedLimitKmh != foundLimit) {
             setState(() => currentSpeedLimitKmh = foundLimit);
             _updateNavigationAndSend();
           }
           return;
         } catch (_) {}
-      }
-      if (mounted && currentSpeedLimitKmh != null) {
-        setState(() => currentSpeedLimitKmh = null);
-        _updateNavigationAndSend();
       }
     } catch (_) {}
   }
@@ -111,12 +111,17 @@ extension _LocationActions on _MotoNavScreenState {
     if (lastWaysFetchPos != null) {
       const Distance d = Distance();
       if (d.as(LengthUnit.Meter, lastWaysFetchPos!, center) < 90.0) {
-        return;
+        // Retry failed/empty Overpass responses after 15 seconds; otherwise
+        // keep the cached geometry until the rider has moved far enough.
+        if (cachedNearbyWays.isNotEmpty ||
+            (lastWaysFetchAt != null &&
+             DateTime.now().difference(lastWaysFetchAt!).inSeconds < 15)) return;
       }
     }
 
     isFetchingWays = true;
     lastWaysFetchPos = center;
+    lastWaysFetchAt = DateTime.now();
 
     final query =
         '[out:json][timeout:6];way(around:320,${center.latitude},${center.longitude})["highway"~"motorway|trunk|primary|secondary|tertiary|residential|unclassified|roundabout|service"];out geom;';
@@ -155,11 +160,9 @@ extension _LocationActions on _MotoNavScreenState {
               }
             }
 
-            if (ways.isNotEmpty) {
-              cachedNearbyWays = ways;
-              _updateNavigationAndSend();
-              break;
-            }
+            cachedNearbyWays = ways;
+            _updateNavigationAndSend();
+            if (ways.isNotEmpty) break;
           }
         } catch (_) {}
       }
