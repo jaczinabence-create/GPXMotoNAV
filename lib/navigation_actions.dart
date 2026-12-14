@@ -188,41 +188,62 @@ extension _NavigationActions on _MotoNavScreenState {
     required List<List<LatLng>> ways,
     double viewRadiusMeters = 210.0,
   }) {
-    List<List<int>> segments = [];
+    // Project OSM geometry into heading-up display coordinates. Select nearest
+    // visible segments rather than the first few returned by Overpass.
     const double metersPerLat = 111320.0;
     final double metersPerLon = 111320.0 * cos(userPos.latitude * pi / 180.0);
-
     final double rad = -headingDeg * pi / 180.0;
-    final double cosA = cos(rad);
-    final double sinA = sin(rad);
-    final double scale = 140.0 / viewRadiusMeters;
+    final double cosA = cos(rad), sinA = sin(rad);
+    final double scale = 175.0 / viewRadiusMeters;
+    final candidates = <({double distance, List<int> segment})>[];
 
-    for (var way in ways) {
-      for (int i = 0; i < way.length - 1; i++) {
-        double dx1 = (way[i].longitude - userPos.longitude) * metersPerLon;
-        double dy1 = (way[i].latitude - userPos.latitude) * metersPerLat;
-        int x1 = ((dx1 * cosA - dy1 * sinA) * scale).round();
-        int y1 = (-(dx1 * sinA + dy1 * cosA) * scale).round();
+    List<double> project(LatLng point) {
+      final dx = (point.longitude - userPos.longitude) * metersPerLon;
+      final dy = (point.latitude - userPos.latitude) * metersPerLat;
+      return [(dx * cosA - dy * sinA) * scale,
+        -(dx * sinA + dy * cosA) * scale];
+    }
 
-        double dx2 = (way[i + 1].longitude - userPos.longitude) * metersPerLon;
-        double dy2 = (way[i + 1].latitude - userPos.latitude) * metersPerLat;
-        int x2 = ((dx2 * cosA - dy2 * sinA) * scale).round();
-        int y2 = (-(dx2 * sinA + dy2 * cosA) * scale).round();
-
-        if ((x1.abs() < 175 || x2.abs() < 175) &&
-            ((y1 > -142 && y1 < 52) || (y2 > -142 && y2 < 52))) {
-          if ((x2 - x1).abs() + (y2 - y1).abs() > 8) {
-            segments.add([
-              x1.clamp(-170, 170),
-              y1.clamp(-140, 50),
-              x2.clamp(-170, 170),
-              y2.clamp(-140, 50),
-            ]);
+    // Liang-Barsky clipping preserves roads crossing the viewport even when
+    // both source vertices are outside it.
+    List<double>? clip(double x1, double y1, double x2, double y2) {
+      const xmin = -205.0, xmax = 205.0, ymin = -180.0, ymax = 160.0;
+      final dx = x2 - x1, dy = y2 - y1;
+      var t0 = 0.0, t1 = 1.0;
+      final p = [-dx, dx, -dy, dy];
+      final q = [x1 - xmin, xmax - x1, y1 - ymin, ymax - y1];
+      for (var i = 0; i < 4; i++) {
+        if (p[i].abs() < 1e-9) {
+          if (q[i] < 0) return null;
+        } else {
+          final ratio = q[i] / p[i];
+          if (p[i] < 0) {
+            if (ratio > t1) return null;
+            if (ratio > t0) t0 = ratio;
+          } else {
+            if (ratio < t0) return null;
+            if (ratio < t1) t1 = ratio;
           }
         }
-        if (segments.length >= 7) return segments;
+      }
+      return [x1 + t0 * dx, y1 + t0 * dy,
+        x1 + t1 * dx, y1 + t1 * dy];
+    }
+
+    for (final way in ways) {
+      for (var i = 0; i < way.length - 1; i++) {
+        final a = project(way[i]), b = project(way[i + 1]);
+        final line = clip(a[0], a[1], b[0], b[1]);
+        if (line == null) continue;
+        final length = (line[2] - line[0]).abs() + (line[3] - line[1]).abs();
+        if (length < 3.0) continue;
+        final mx = (line[0] + line[2]) / 2, my = (line[1] + line[3]) / 2;
+        candidates.add((distance: mx * mx + my * my, segment: [
+          line[0].round(), line[1].round(), line[2].round(), line[3].round()
+        ]));
       }
     }
-    return segments;
+    candidates.sort((a, b) => a.distance.compareTo(b.distance));
+    return candidates.take(10).map((item) => item.segment).toList();
   }
 }
