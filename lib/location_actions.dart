@@ -184,6 +184,74 @@ extension _LocationActions on _MotoNavScreenState {
     }
   }
 
+  Future<List<VectorRoadFeature>> _fetchNearbyRoadsFromOverpass(LatLng center) async {
+    // Reliable fallback when vector tiles are unavailable or their road layer
+    // cannot be decoded. The screen only needs geometry within ~210 m.
+    final query = '[out:json][timeout:15];'
+        'way(around:650,${center.latitude},${center.longitude})'
+        '["highway"];out tags geom;';
+    const endpoints = [
+      'https://overpass-api.de/api/interpreter',
+      'https://overpass.kumi.systems/api/interpreter',
+      'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+    ];
+    for (final endpoint in endpoints) {
+      try {
+        final response = await http.post(
+          Uri.parse(endpoint),
+          headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+          body: {'data': query},
+        ).timeout(const Duration(seconds: 18));
+        if (response.statusCode != 200) continue;
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final elements = data['elements'] as List? ?? const [];
+        final roads = <VectorRoadFeature>[];
+        for (final element in elements) {
+          if (element is! Map) continue;
+          final tags = element['tags'] as Map?;
+          final highway = tags?['highway']?.toString() ?? '';
+          var style = 0;
+          if (highway == 'motorway' || highway == 'motorway_link' ||
+              highway == 'trunk' || highway == 'trunk_link') {
+            style = 3;
+          } else if (highway == 'primary' || highway == 'primary_link') {
+            style = 2;
+          } else if (highway == 'secondary' || highway == 'secondary_link' ||
+              highway == 'tertiary' || highway == 'tertiary_link' ||
+              highway == 'unclassified') {
+            style = 1;
+          } else if (!const {
+            'residential', 'service', 'living_street', 'road', 'track',
+            'pedestrian', 'footway', 'path', 'cycleway'
+          }.contains(highway)) {
+            continue;
+          }
+          final geometry = element['geometry'] as List? ?? const [];
+          final points = <LatLng>[];
+          for (final point in geometry) {
+            if (point is! Map || point['lat'] is! num || point['lon'] is! num) continue;
+            points.add(LatLng(
+              (point['lat'] as num).toDouble(),
+              (point['lon'] as num).toDouble(),
+            ));
+          }
+          if (points.length >= 2) {
+            roads.add(VectorRoadFeature(
+              points: points,
+              style: style,
+              id: 'overpass-${element['id'] ?? roads.length}',
+            ));
+          }
+        }
+        debugPrint('GPXMotoNAV Overpass fallback: ${roads.length} nearby roads');
+        if (roads.isNotEmpty) return roads;
+      } catch (error) {
+        debugPrint('GPXMotoNAV Overpass fallback failed: $error');
+      }
+    }
+    return const [];
+  }
+
   Future<void> _fetchNearbyRoadsIfNeeded(LatLng center) async {
     if (isFetchingWays) return;
     if (lastWaysFetchPos != null) {
@@ -204,14 +272,28 @@ extension _LocationActions on _MotoNavScreenState {
       // OpenFreeMap vector tiles replace the broad Overpass road-geometry query.
       // The engine fetches a 3x3 OpenMapTiles neighbourhood, decodes road classes,
       // and retains a 12-hour disk cache plus an in-memory LRU.
-      final roads = await vectorRoadTileEngine.loadAround(center, tileRadius: 1);
+      var roads = await vectorRoadTileEngine.loadAround(center, tileRadius: 1);
+      if (roads.isEmpty) {
+        debugPrint('GPXMotoNAV: vector tiles returned no roads; trying Overpass fallback');
+        roads = await _fetchNearbyRoadsFromOverpass(center);
+      }
       if (roads.isNotEmpty && mounted) {
         cachedNearbyRoads = roads;
+        debugPrint('GPXMotoNAV: sending ${roads.length} nearby road features');
         _updateNavigationAndSend();
       }
-    } catch (_) {
-      // Keep the last valid road set; the tile engine retries stale/missing
-      // tiles on the next location refresh.
+    } catch (error) {
+      debugPrint('GPXMotoNAV nearby road fetch failed: $error');
+      try {
+        final roads = await _fetchNearbyRoadsFromOverpass(center);
+        if (roads.isNotEmpty && mounted) {
+          cachedNearbyRoads = roads;
+          debugPrint('GPXMotoNAV: sending ${roads.length} fallback road features');
+          _updateNavigationAndSend();
+        }
+      } catch (fallbackError) {
+        debugPrint('GPXMotoNAV fallback error: $fallbackError');
+      }
     } finally {
       isFetchingWays = false;
     }
