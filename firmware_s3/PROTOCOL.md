@@ -32,7 +32,7 @@ The legacy compact JSON keys remain accepted by the firmware for compatibility: 
 
 ## Map data pipeline
 
-- Android fetches Mapbox Streets v8 vector tiles (`mapbox.mapbox-streets-v8`) around the current position.
+- Android fetches OpenFreeMap vector tiles using the OpenMapTiles schema around the current position.
 - Road geometries and road classes are decoded on the phone, clipped to the circular display viewport, ranked and projected into heading-up screen coordinates.
 - The phone keeps an in-memory LRU plus a 32 MB disk cache. Tile files are reused for up to 12 hours.
 - The S3 navigation map displays OpenFreeMap / OpenMapTiles / OSM attribution.
