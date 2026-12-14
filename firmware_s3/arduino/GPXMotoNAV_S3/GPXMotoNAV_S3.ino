@@ -164,14 +164,14 @@ static void drawNavigationBase() {
   // Keep the map background pure black and avoid an inset circular map window.
 
   // Compact, complete manoeuvre panels above the map.
-  gfx->fillRoundRect(16,52,142,76,14,PANEL);
+  gfx->fillRoundRect(80,58,148,72,14,PANEL);
   gfx->setTextColor(MUTED); gfx->setTextSize(1);
-  gfx->setCursor(29,62); gfx->print("DISTANCE TO TURN");
-  gfx->fillRoundRect(308,52,142,76,14,PANEL);
+  gfx->setCursor(91,66); gfx->print("DISTANCE TO TURN");
+  gfx->fillRoundRect(238,58,148,72,14,PANEL);
 
   // Large live speed and a road-sign style speed limit.
-  gfx->fillRoundRect(24,365,184,55,12,PANEL);
-  gfx->fillRoundRect(258,365,184,55,12,PANEL);
+  gfx->fillRoundRect(48,365,160,55,12,PANEL);
+  gfx->fillRoundRect(258,365,160,55,12,PANEL);
   footer();
 }
 
@@ -213,7 +213,9 @@ static void drawNavigation() {
   gfx->fillTriangle(cx,cy-21,cx-9,cy+4,cx+9,cy+4,GOLD);
 
   // Dynamic turn/distance fields are cleared locally, never by clearing the panel.
-  gfx->fillRect(22,78,130,44,PANEL);
+  gfx->fillRoundRect(80,58,148,72,14,PANEL);
+  gfx->setTextColor(MUTED); gfx->setTextSize(1);
+  gfx->setCursor(91,66); gfx->print("DISTANCE TO TURN");
   char d[18];
   const bool longDistance = nav.imperial ? nav.distanceM >= 1609 : nav.distanceM >= 1000;
   if(nav.imperial) {
@@ -223,39 +225,42 @@ static void drawNavigation() {
     if(longDistance) snprintf(d,sizeof(d),"%.1f",nav.distanceM/1000.0f);
     else snprintf(d,sizeof(d),"%d",nav.distanceM);
   }
-  gfx->setTextColor(WHITE); gfx->setTextSize(3); gfx->setCursor(29,82); gfx->print(d);
-  gfx->fillRect(24,111,126,14,PANEL);
-  gfx->setTextSize(1); gfx->setTextColor(GOLD); gfx->setCursor(29,114);
-  gfx->print(nav.imperial ? (longDistance ? "mi" : "ft") : (longDistance ? "km" : "metres"));
+  int16_t dx,dy; uint16_t dw,dh;
+  gfx->setTextSize(3); gfx->getTextBounds(d,0,0,&dx,&dy,&dw,&dh);
+  gfx->setTextColor(WHITE); gfx->setCursor(80+(148-(int)dw)/2,84); gfx->print(d);
+  const char *distanceUnit = nav.imperial ? (longDistance ? "mi" : "ft") : (longDistance ? "km" : "metres");
+  gfx->setTextSize(1); gfx->setTextColor(GOLD);
+  gfx->getTextBounds(distanceUnit,0,0,&dx,&dy,&dw,&dh);
+  gfx->setCursor(80+(148-(int)dw)/2,116); gfx->print(distanceUnit);
 
-  gfx->fillRect(314,58,130,68,PANEL);
-  turnArrow(nav.turnType,379,84);
-  gfx->fillRect(318,108,122,15,PANEL);
-  gfx->setTextSize(1); gfx->setTextColor(GOLD); gfx->setCursor(326,111);
+  gfx->fillRoundRect(238,58,148,72,14,PANEL);
+  turnArrow(nav.turnType,312,85);
+  gfx->fillRect(244,111,136,14,PANEL);
+  gfx->setTextSize(1); gfx->setTextColor(GOLD); gfx->setCursor(252,114);
   if(nav.imperial && nav.distanceM < 1609) gfx->printf("%d ft",(int)round(nav.distanceM*3.28084f));
   else if(nav.imperial) gfx->printf("%.1f mi",nav.distanceM/1609.344f);
   else if(nav.distanceM >= 1000) gfx->printf("%.1f km",nav.distanceM/1000.0f);
   else gfx->printf("%d m",nav.distanceM);
 
-  gfx->fillRoundRect(24,365,184,55,12,PANEL);
+  gfx->fillRoundRect(48,365,160,55,12,PANEL);
   char speedText[8]; snprintf(speedText,sizeof(speedText),"%d",nav.imperial?(int)round(nav.speedKmh*0.621371f):nav.speedKmh);
   gfx->setTextSize(4); gfx->setTextColor(WHITE);
   int16_t sx,sy; uint16_t sw,sh; gfx->getTextBounds(speedText,0,0,&sx,&sy,&sw,&sh);
-  gfx->setCursor(24+(184-(int)sw)/2,369); gfx->print(speedText);
+  gfx->setCursor(48+(160-(int)sw)/2,369); gfx->print(speedText);
   gfx->setTextSize(1); gfx->setTextColor(GOLD);
   gfx->getTextBounds(nav.imperial?"mph":"km/h",0,0,&sx,&sy,&sw,&sh);
-  gfx->setCursor(24+(184-(int)sw)/2,405); gfx->print(nav.imperial?"mph":"km/h");
+  gfx->setCursor(48+(160-(int)sw)/2,405); gfx->print(nav.imperial?"mph":"km/h");
 
   // UK-style speed-limit sign: white face, red border, large black number.
-  gfx->fillRoundRect(258,365,184,55,12,PANEL);
-  gfx->fillCircle(350,392,27,0xF800);
-  gfx->fillCircle(350,392,21,WHITE);
+  gfx->fillRoundRect(258,365,160,55,12,PANEL);
+  gfx->fillCircle(338,392,27,0xF800);
+  gfx->fillCircle(338,392,21,WHITE);
   gfx->setTextColor(BLACK); gfx->setTextSize(3);
-  if(nav.speedLimitKmh<0) gfx->setCursor(337,382), gfx->print("--");
+  if(nav.speedLimitKmh<0) gfx->setCursor(325,382), gfx->print("--");
   else {
     char lim[8]; snprintf(lim,sizeof(lim),"%d",nav.imperial?(int)round(nav.speedLimitKmh*0.621371f):nav.speedLimitKmh);
     int16_t x1,y1; uint16_t w,h; gfx->getTextBounds(lim,0,0,&x1,&y1,&w,&h);
-    gfx->setCursor(350-(int)w/2,382); gfx->print(lim);
+    gfx->setCursor(338-(int)w/2,382); gfx->print(lim);
   }
 
   gfx->fillCircle(420,22,4,bleConnected?GREEN:RED);
@@ -359,11 +364,11 @@ static void parsePacket(const String &packet) {
   incoming.routeCount=0; incoming.roadCount=0;
   for(JsonVariantConst v:doc["p"].as<JsonArrayConst>()) {
     if(incoming.routeCount>=10) break; JsonArrayConst xy=v.as<JsonArrayConst>(); if(xy.size()<2) continue;
-    incoming.route[incoming.routeCount++]={(int16_t)constrain((int)(xy[0]|0),-165,165),(int16_t)constrain((int)(xy[1]|0),-140,50)};
+    incoming.route[incoming.routeCount++]={(int16_t)constrain((int)(xy[0]|0),-205,205),(int16_t)constrain((int)(xy[1]|0),-180,160)};
   }
   for(JsonVariantConst v:doc["b"].as<JsonArrayConst>()) {
     if(incoming.roadCount>=10) break; JsonArrayConst xy=v.as<JsonArrayConst>(); if(xy.size()<4) continue;
-    incoming.roads[incoming.roadCount++]={(int16_t)constrain((int)(xy[0]|0),-170,170),(int16_t)constrain((int)(xy[1]|0),-140,50),(int16_t)constrain((int)(xy[2]|0),-170,170),(int16_t)constrain((int)(xy[3]|0),-140,50)};
+    incoming.roads[incoming.roadCount++]={(int16_t)constrain((int)(xy[0]|0),-205,205),(int16_t)constrain((int)(xy[1]|0),-180,160),(int16_t)constrain((int)(xy[2]|0),-205,205),(int16_t)constrain((int)(xy[3]|0),-180,160)};
   }
 
   const uint32_t now = millis();
