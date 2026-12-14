@@ -10,7 +10,7 @@ The phone remains the GPS/navigation source; the S3 board provides display and I
 
 ## Phone → S3 navigation (binary v1)
 
-The current Android app sends a compact little-endian binary frame. The first four bytes are the ASCII signature `GPXN`; byte 4 is protocol version `1`. The maximum frame is 490 bytes and fits within the 509-byte ATT payload at MTU 512.
+The current Android app sends a compact little-endian binary frame inside an ASCII envelope: a leading `!` followed by standard Base64. The raw frame starts with the ASCII signature `GPXN`; byte 4 is protocol version `1`. The Base64 envelope is used because the ESP32 Arduino BLE callback exposes an Arduino `String`, which must not be trusted to preserve embedded zero bytes. The Android sender caps the road list at 35 segments, so the largest raw frame is 373 bytes and the wire payload is 501 bytes, within the 509-byte ATT payload at MTU 512.
 
 | Offset | Type | Meaning |
 |---:|---|---|
@@ -24,9 +24,9 @@ The current Android app sends a compact little-endian binary frame. The first fo
 | 13–14 | uint16 | Heading, degrees |
 | 15 | uint8 | Bit 0 = imperial units |
 | 16 | uint8 | Route point count (0–10) |
-| 17 | uint8 | Road segment count (0–48) |
+| 17 | uint8 | Road segment count (0–35) |
 
-Route points follow the header. Each point is two signed little-endian int16 values (x, y), in display-relative pixels. Road segments follow the route points. Each segment is one style byte (0 local/service, 1 secondary/tertiary, 2 primary, 3 trunk/motorway), followed by four signed little-endian int16 values (x1, y1, x2, y2).
+Route points follow the header. Each point is two signed little-endian int16 values (x, y), in display-relative pixels. Road segments follow the route points. Each segment is one style byte (0 local/service, 1 secondary/tertiary, 2 primary, 3 trunk/motorway), followed by four signed little-endian int16 values (x1, y1, x2, y2). The firmware parser accepts up to 48 road segments for future protocol revisions.
 
 The legacy compact JSON keys remain accepted by the firmware for compatibility: `d`, `t`, `r`, `s`, `u`, `l`, `h`, `p`, `b`. JSON road segments use the default local-road style.
 
