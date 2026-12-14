@@ -67,7 +67,7 @@ extension _LocationActions on _MotoNavScreenState {
       return (ukMph[value]! * 1.609344).round();
     }
 
-    final match = RegExp(r'(\\d+(?:\\.\\d+)?)').firstMatch(value);
+    final match = RegExp(r'(\d+(?:\.\d+)?)').firstMatch(value);
     if (match == null) return null;
     final number = double.tryParse(match.group(1)!);
     if (number == null || !number.isFinite || number <= 0) return null;
