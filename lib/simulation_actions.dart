@@ -69,6 +69,7 @@ extension _SimulationActions on _MotoNavScreenState {
 
       _recordTripPoint(currentPos, speedKmh: 54.0);
       _fetchNearbyRoadsIfNeeded(currentPos);
+      _fetchSpeedLimitIfNeeded(currentPos);
       mapController.move(currentPos, 16.0);
       _updateNavigationAndSend();
     });
