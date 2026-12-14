@@ -183,7 +183,7 @@ extension _NavigationActions on _MotoNavScreenState {
       double rotY = dx * sinA + dy * cosA;
 
       int px = (rotX * scale).round().clamp(-205, 205);
-      int py = (-rotY * scale).round().clamp(-180, 160);
+      int py = (-rotY * scale).round().clamp(-210, 160);
 
       if ((screenPoints.last[0] - px).abs() > 4 ||
           (screenPoints.last[1] - py).abs() > 4) {
@@ -219,7 +219,7 @@ extension _NavigationActions on _MotoNavScreenState {
     // Liang-Barsky clipping preserves roads crossing the viewport even when
     // both source vertices are outside it.
     List<double>? clip(double x1, double y1, double x2, double y2) {
-      const xmin = -205.0, xmax = 205.0, ymin = -180.0, ymax = 160.0;
+      const xmin = -205.0, xmax = 205.0, ymin = -210.0, ymax = 160.0;
       final dx = x2 - x1, dy = y2 - y1;
       var t0 = 0.0, t1 = 1.0;
       final p = [-dx, dx, -dy, dy];
