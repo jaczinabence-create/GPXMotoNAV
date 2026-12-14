@@ -1,10 +1,12 @@
 import 'dart:collection';
+import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:vector_tile/vector_tile.dart';
 
 /// A road feature decoded from a Mapbox Streets v8 vector tile.
@@ -38,6 +40,8 @@ class VectorRoadTileEngine {
   static const int zoom = 16;
   static const Duration tileTtl = Duration(hours: 12);
   static const int maxCachedTiles = 36;
+  static const int maxDiskCacheBytes = 32 * 1024 * 1024;
+  Directory? _diskCacheDirectory;
   final LinkedHashMap<String, _CachedRoadTile> _cache =
       LinkedHashMap<String, _CachedRoadTile>();
 
@@ -83,30 +87,69 @@ class VectorRoadTileEngine {
     return roads;
   }
 
+  Future<Directory> _getDiskCacheDirectory() async {
+    return _diskCacheDirectory ??=
+        Directory('${(await getTemporaryDirectory()).path}/gpxmotonav_vector_tiles');
+  }
+
+  Future<void> _rememberTile(String key, int x, int y, Uint8List bytes) async {
+    final roads = await _decodeRoadTile(bytes, x, y, zoom);
+    _cache.remove(key);
+    _cache[key] = _CachedRoadTile(DateTime.now(), roads);
+    while (_cache.length > maxCachedTiles) {
+      _cache.remove(_cache.keys.first);
+    }
+  }
+
   Future<void> _fetchTile(({int x, int y}) tile) async {
     final key = '$zoom/${tile.x}/${tile.y}';
-    final uri = Uri.https(
-      'api.mapbox.com',
-      '/v4/mapbox.mapbox-streets-v8/$zoom/${tile.x}/${tile.y}.vector.pbf',
-      {'access_token': accessToken},
-    );
     try {
+      final directory = await _getDiskCacheDirectory();
+      await directory.create(recursive: true);
+      final file = File('${directory.path}/${zoom}_${tile.x}_${tile.y}.mvt');
+      if (await file.exists()) {
+        final modified = await file.lastModified();
+        if (DateTime.now().difference(modified) <= tileTtl) {
+          final bytes = await file.readAsBytes();
+          if (bytes.isNotEmpty) {
+            await _rememberTile(key, tile.x, tile.y, bytes);
+            return;
+          }
+        }
+      }
+      final uri = Uri.https(
+        'api.mapbox.com',
+        '/v4/mapbox.mapbox-streets-v8/$zoom/${tile.x}/${tile.y}.vector.pbf',
+        {'access_token': accessToken},
+      );
       final response = await http.get(uri).timeout(const Duration(seconds: 12));
       if (response.statusCode != 200 || response.bodyBytes.isEmpty) return;
-      final roads = await _decodeRoadTile(
-        response.bodyBytes,
-        tile.x,
-        tile.y,
-        zoom,
-      );
-      _cache.remove(key);
-      _cache[key] = _CachedRoadTile(DateTime.now(), roads);
-      while (_cache.length > maxCachedTiles) {
-        _cache.remove(_cache.keys.first);
-      }
+      await file.writeAsBytes(response.bodyBytes, flush: false);
+      await _rememberTile(key, tile.x, tile.y, response.bodyBytes);
+      await _pruneDiskCache(directory);
     } catch (_) {
       // Keep the previous cached copy, if any, and retry on a later refresh.
     }
+  }
+
+  Future<void> _pruneDiskCache(Directory directory) async {
+    try {
+      final files = <({File file, int size, DateTime modified})>[];
+      var total = 0;
+      await for (final entity in directory.list()) {
+        if (entity is! File || !entity.path.endsWith('.mvt')) continue;
+        final stat = await entity.stat();
+        total += stat.size;
+        files.add((file: entity, size: stat.size, modified: stat.modified));
+      }
+      if (total <= maxDiskCacheBytes) return;
+      files.sort((a, b) => a.modified.compareTo(b.modified));
+      for (final item in files) {
+        if (total <= maxDiskCacheBytes) break;
+        await item.file.delete();
+        total -= item.size;
+      }
+    } catch (_) {}
   }
 
   static ({int x, int y}) _tileFor(LatLng point, int z) {
