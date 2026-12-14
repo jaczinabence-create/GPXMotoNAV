@@ -190,7 +190,8 @@ static void drawNavigation() {
     drawNavigationBase();
   }
 
-  const int cx=233, cy=225;
+  // Rider anchor sits lower to prioritize the road ahead.
+  const int cx=233, cy=265;
   // Roads occupy the full available map area, with stronger contrast on pure black.
   for (uint8_t i=0;i<nav.roadCount;i++) {
     auto &s=nav.roads[i];
