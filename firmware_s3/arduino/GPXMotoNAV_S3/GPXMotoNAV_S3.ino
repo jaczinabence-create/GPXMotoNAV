@@ -215,7 +215,7 @@ static void drawNavigation() {
   gfx->fillTriangle(cx,cy-21,cx-9,cy+4,cx+9,cy+4,GOLD);
   // OpenFreeMap / OpenMapTiles / OpenStreetMap attribution for the road data.
   gfx->setTextSize(1); gfx->setTextColor(MUTED);
-  gfx->setCursor(128,448); gfx->print("OpenFreeMap | OpenMapTiles | OSM");
+  gfx->setCursor(128,430); gfx->print("OpenFreeMap | OpenMapTiles | OSM");
 
   // Dynamic turn/distance fields are cleared locally, never by clearing the panel.
   gfx->setTextColor(MUTED); gfx->setTextSize(1);
