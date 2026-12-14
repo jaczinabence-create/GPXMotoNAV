@@ -170,20 +170,20 @@ extension _NavigationActions on _MotoNavScreenState {
     const double metersPerLat = 111320.0;
     final double metersPerLon = 111320.0 * cos(userPos.latitude * pi / 180.0);
 
-    final double rad = -headingDeg * pi / 180.0;
-    final double cosA = cos(rad);
-    final double sinA = sin(rad);
+    // Heading-up projection: forward motion always points to screen-up.
+    final double headingRad = headingDeg * pi / 180.0;
+    final double cosH = cos(headingRad);
+    final double sinH = sin(headingRad);
     final double scale = 175.0 / viewRadiusMeters;
 
     for (var pt in route.skip(1)) {
       double dx = (pt.longitude - userPos.longitude) * metersPerLon;
       double dy = (pt.latitude - userPos.latitude) * metersPerLat;
 
-      double rotX = dx * cosA - dy * sinA;
-      double rotY = dx * sinA + dy * cosA;
-
-      int px = (rotX * scale).round().clamp(-205, 205);
-      int py = (-rotY * scale).round().clamp(-210, 160);
+      final double right = dx * cosH - dy * sinH;
+      final double forward = dx * sinH + dy * cosH;
+      int px = (right * scale).round().clamp(-205, 205);
+      int py = (-forward * scale).round().clamp(-210, 160);
 
       if ((screenPoints.last[0] - px).abs() > 4 ||
           (screenPoints.last[1] - py).abs() > 4) {
@@ -204,16 +204,18 @@ extension _NavigationActions on _MotoNavScreenState {
     // visible segments rather than the first few returned by Overpass.
     const double metersPerLat = 111320.0;
     final double metersPerLon = 111320.0 * cos(userPos.latitude * pi / 180.0);
-    final double rad = -headingDeg * pi / 180.0;
-    final double cosA = cos(rad), sinA = sin(rad);
+    // Use the same heading-up transform for OSM roads and the route.
+    final double headingRad = headingDeg * pi / 180.0;
+    final double cosH = cos(headingRad), sinH = sin(headingRad);
     final double scale = 175.0 / viewRadiusMeters;
     final candidates = <({double distance, int wayIndex, List<int> segment})>[];
 
     List<double> project(LatLng point) {
       final dx = (point.longitude - userPos.longitude) * metersPerLon;
       final dy = (point.latitude - userPos.latitude) * metersPerLat;
-      return [(dx * cosA - dy * sinA) * scale,
-        -(dx * sinA + dy * cosA) * scale];
+      final right = dx * cosH - dy * sinH;
+      final forward = dx * sinH + dy * cosH;
+      return [right * scale, -forward * scale];
     }
 
     // Liang-Barsky clipping preserves roads crossing the viewport even when
