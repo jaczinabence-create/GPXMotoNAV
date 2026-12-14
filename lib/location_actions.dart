@@ -59,7 +59,7 @@ extension _LocationActions on _MotoNavScreenState {
     // hundreds of metres away from the rider even when the road is adjacent.
     final query = '[out:json][timeout:8];'
         'way(around:70,${center.latitude},${center.longitude})'
-        '["highway"]["maxspeed"];out geom tags;';
+        '["highway"]["maxspeed"];out geom;';
     final endpoints = [
       'https://overpass-api.de/api/interpreter',
       'https://overpass.kumi.systems/api/interpreter',
