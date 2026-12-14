@@ -241,7 +241,7 @@ class VectorRoadTileEngine {
         final t = lengthSquared == 0
             ? 0.0
             : (((point.x - a.x) * dx + (point.y - a.y) * dy) /
-                lengthSquared).clamp(0.0, 1.0);
+                lengthSquared).clamp(0.0, 1.0).toDouble();
         final px = a.x + t * dx, py = a.y + t * dy;
         final ex = point.x - px, ey = point.y - py;
         final distanceSquared = ex * ex + ey * ey;
