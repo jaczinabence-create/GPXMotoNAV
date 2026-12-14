@@ -352,11 +352,11 @@ static void parsePacket(const String &packet) {
   incoming.routeCount=0; incoming.roadCount=0;
   for(JsonVariantConst v:doc["p"].as<JsonArrayConst>()) {
     if(incoming.routeCount>=10) break; JsonArrayConst xy=v.as<JsonArrayConst>(); if(xy.size()<2) continue;
-    incoming.route[incoming.routeCount++]={(int16_t)constrain((int)(xy[0]|0),-205,205),(int16_t)constrain((int)(xy[1]|0),-180,160)};
+    incoming.route[incoming.routeCount++]={(int16_t)constrain((int)(xy[0]|0),-205,205),(int16_t)constrain((int)(xy[1]|0), -210,160)};
   }
   for(JsonVariantConst v:doc["b"].as<JsonArrayConst>()) {
     if(incoming.roadCount>=16) break; JsonArrayConst xy=v.as<JsonArrayConst>(); if(xy.size()<4) continue;
-    incoming.roads[incoming.roadCount++]={(int16_t)constrain((int)(xy[0]|0),-205,205),(int16_t)constrain((int)(xy[1]|0),-180,160),(int16_t)constrain((int)(xy[2]|0),-205,205),(int16_t)constrain((int)(xy[3]|0),-180,160)};
+    incoming.roads[incoming.roadCount++]={(int16_t)constrain((int)(xy[0]|0),-205,205),(int16_t)constrain((int)(xy[1]|0), -210,160),(int16_t)constrain((int)(xy[2]|0),-205,205),(int16_t)constrain((int)(xy[3]|0), -210,160)};
   }
 
   const uint32_t now = millis();
