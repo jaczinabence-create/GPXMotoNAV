@@ -162,6 +162,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
   LatLng? destinationPos;
   String? destinationName;
   double currentHeading = 0.0;
+  bool hasValidGpsHeading = false;
   double currentSpeedKmh = 0.0;
   int? currentSpeedLimitKmh;
   DateTime? lastSpeedLimitFetch;
