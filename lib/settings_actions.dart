@@ -405,7 +405,17 @@ extension _SettingsActions on _MotoNavScreenState {
               ]),
             ),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 18),
+          Center(
+            child: Text(
+              isHu
+                  ? 'Térképadatok: © OpenFreeMap · © OpenMapTiles · © OpenStreetMap közreműködők'
+                  : 'Map data: © OpenFreeMap · © OpenMapTiles · © OpenStreetMap contributors',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white38, fontSize: 10),
+            ),
+          ),
+          const SizedBox(height: 10),
           Center(child: Text('GPX motoNAV  •  1.0.0',
               style: TextStyle(color: Colors.white.withOpacity(0.35), fontSize: 11))),
         ],
