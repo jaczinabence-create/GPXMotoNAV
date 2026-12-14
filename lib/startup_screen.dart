@@ -131,8 +131,7 @@ class _StartupScreenState extends State<StartupScreen>
                     // No bitmap is used, so the background never has to be removed.
                     Row(
                       mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.baseline,
-                      textBaseline: TextBaseline.alphabetic,
+                      crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
                         _letters(
                           'GPX',
