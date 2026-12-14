@@ -1,0 +1,177 @@
+import 'dart:collection';
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+import 'package:latlong2/latlong.dart';
+import 'package:vector_tile/vector_tile.dart';
+
+/// A road feature decoded from a Mapbox Streets v8 vector tile.
+/// style: 0 local/service, 1 secondary/tertiary, 2 primary, 3 trunk/motorway.
+class VectorRoadFeature {
+  final List<LatLng> points;
+  final int style;
+  final String id;
+
+  const VectorRoadFeature({
+    required this.points,
+    required this.style,
+    required this.id,
+  });
+}
+
+class _CachedRoadTile {
+  final DateTime storedAt;
+  final List<VectorRoadFeature> roads;
+
+  const _CachedRoadTile(this.storedAt, this.roads);
+}
+
+/// Fetches and decodes Mapbox Streets v8 MVT road geometry on Android.
+/// Tiles are cached in memory (Mapbox's tile cache headers permit 12h device
+/// caching); only the visible neighbourhood is projected and sent to the S3.
+class VectorRoadTileEngine {
+  VectorRoadTileEngine({required this.accessToken});
+
+  final String accessToken;
+  static const int zoom = 16;
+  static const Duration tileTtl = Duration(hours: 12);
+  static const int maxCachedTiles = 36;
+  final LinkedHashMap<String, _CachedRoadTile> _cache =
+      LinkedHashMap<String, _CachedRoadTile>();
+
+  Future<List<VectorRoadFeature>> loadAround(
+    LatLng center, {
+    int tileRadius = 1,
+  }) async {
+    if (accessToken.isEmpty) return const [];
+    final centerTile = _tileFor(center, zoom);
+    final requested = <({int x, int y})>[];
+    final maxTile = 1 << zoom;
+    for (var dy = -tileRadius; dy <= tileRadius; dy++) {
+      for (var dx = -tileRadius; dx <= tileRadius; dx++) {
+        final x = centerTile.x + dx;
+        final y = centerTile.y + dy;
+        if (x >= 0 && x < maxTile && y >= 0 && y < maxTile) {
+          requested.add((x: x, y: y));
+        }
+      }
+    }
+
+    final now = DateTime.now();
+    final pending = <({int x, int y})>[];
+    for (final tile in requested) {
+      final key = '$zoom/${tile.x}/${tile.y}';
+      final cached = _cache[key];
+      if (cached == null || now.difference(cached.storedAt) > tileTtl) {
+        pending.add(tile);
+      } else {
+        // LRU: move the tile to the newest position.
+        _cache.remove(key);
+        _cache[key] = cached;
+      }
+    }
+
+    // Fetch missing tiles concurrently. A failed tile does not discard the
+    // valid neighbours already in cache.
+    await Future.wait(pending.map(_fetchTile));
+    final roads = <VectorRoadFeature>[];
+    for (final tile in requested) {
+      roads.addAll(_cache['$zoom/${tile.x}/${tile.y}']?.roads ?? const []);
+    }
+    return roads;
+  }
+
+  Future<void> _fetchTile(({int x, int y}) tile) async {
+    final key = '$zoom/${tile.x}/${tile.y}';
+    final uri = Uri.https(
+      'api.mapbox.com',
+      '/v4/mapbox.mapbox-streets-v8/$zoom/${tile.x}/${tile.y}.vector.pbf',
+      {'access_token': accessToken},
+    );
+    try {
+      final response = await http.get(uri).timeout(const Duration(seconds: 12));
+      if (response.statusCode != 200 || response.bodyBytes.isEmpty) return;
+      final roads = await _decodeRoadTile(
+        response.bodyBytes,
+        tile.x,
+        tile.y,
+        zoom,
+      );
+      _cache.remove(key);
+      _cache[key] = _CachedRoadTile(DateTime.now(), roads);
+      while (_cache.length > maxCachedTiles) {
+        _cache.remove(_cache.keys.first);
+      }
+    } catch (_) {
+      // Keep the previous cached copy, if any, and retry on a later refresh.
+    }
+  }
+
+  static ({int x, int y}) _tileFor(LatLng point, int z) {
+    final n = 1 << z;
+    final lat = point.latitude.clamp(-85.05112878, 85.05112878) * pi / 180;
+    final x = ((point.longitude + 180) / 360 * n).floor();
+    final y = ((1 - log(tan(lat) + 1 / cos(lat)) / pi) / 2 * n).floor();
+    return (x: x.clamp(0, n - 1), y: y.clamp(0, n - 1));
+  }
+
+  static Future<List<VectorRoadFeature>> _decodeRoadTile(
+    Uint8List bytes,
+    int tileX,
+    int tileY,
+    int z,
+  ) async {
+    final tile = await VectorTile.fromBytes(bytes: bytes);
+    final output = <VectorRoadFeature>[];
+    final worldTiles = 1 << z;
+
+    for (final layer in tile.layers) {
+      if (layer.name != 'road') continue;
+      final extent = layer.extent > 0 ? layer.extent : 4096;
+      for (final feature in layer.features) {
+        if (feature.type?.name != 'LINESTRING') continue;
+        final properties = feature.decodeProperties();
+        final roadClass = properties['class']?.stringValue ?? 'street';
+        final style = _styleForClass(roadClass);
+        if (style < 0) continue;
+
+        final lines = feature.decodeLineString();
+        var partIndex = 0;
+        for (final line in lines) {
+          final points = <LatLng>[];
+          for (final point in line) {
+            if (point.length < 2) continue;
+            final worldX = tileX + point[0] / extent;
+            final worldY = tileY + point[1] / extent;
+            final longitude = worldX / worldTiles * 360 - 180;
+            final mercator = pi * (1 - 2 * worldY / worldTiles);
+            final latitude = atan(sinh(mercator)) * 180 / pi;
+            points.add(LatLng(latitude, longitude));
+          }
+          if (points.length >= 2) {
+            output.add(VectorRoadFeature(
+              points: points,
+              style: style,
+              id: '${feature.id}-${partIndex++}',
+            ));
+          }
+        }
+      }
+    }
+    return output;
+  }
+
+  static int _styleForClass(String roadClass) {
+    if (roadClass == 'motorway' || roadClass == 'motorway_link' ||
+        roadClass == 'trunk' || roadClass == 'trunk_link') return 3;
+    if (roadClass == 'primary' || roadClass == 'primary_link') return 2;
+    if (roadClass == 'secondary' || roadClass == 'secondary_link' ||
+        roadClass == 'tertiary' || roadClass == 'tertiary_link') return 1;
+    if (roadClass == 'street' || roadClass == 'street_limited' ||
+        roadClass == 'service' || roadClass == 'track') return 0;
+    return -1;
+  }
+
+  void clearMemoryCache() => _cache.clear();
+}
