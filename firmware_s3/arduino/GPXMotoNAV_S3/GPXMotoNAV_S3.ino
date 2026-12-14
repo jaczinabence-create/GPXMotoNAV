@@ -225,12 +225,10 @@ static void thickLine(int x1, int y1, int x2, int y2, uint16_t color, int thickn
   const float dx = x2 - x1, dy = y2 - y1;
   const float length = sqrtf(dx*dx + dy*dy);
   if (length < 0.5f) { gfx->fillCircle(x1, y1, thickness/2, color); return; }
-  const int ox = (int)roundf(-dy / length * (thickness-1) * 0.5f);
-  const int oy = (int)roundf(dx / length * (thickness-1) * 0.5f);
   for (int i=0; i<thickness; i++) {
     const float shift = i - (thickness-1) * 0.5f;
-    const int sx = (int)roundf(ox == 0 ? 0 : (-dy / length) * shift);
-    const int sy = (int)roundf(oy == 0 ? 0 : (dx / length) * shift);
+    const int sx = (int)roundf((-dy / length) * shift);
+    const int sy = (int)roundf((dx / length) * shift);
     gfx->drawLine(x1+sx,y1+sy,x2+sx,y2+sy,color);
   }
 }
