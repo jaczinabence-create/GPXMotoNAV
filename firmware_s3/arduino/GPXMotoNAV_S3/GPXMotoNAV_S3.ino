@@ -221,12 +221,34 @@ static void footer() {
     gfx->setCursor(x - 12, 454); gfx->print(labels[i]);
   }
 }
+static void thickLine(int x1, int y1, int x2, int y2, uint16_t color, int thickness=3) {
+  const float dx = x2 - x1, dy = y2 - y1;
+  const float length = sqrtf(dx*dx + dy*dy);
+  if (length < 0.5f) { gfx->fillCircle(x1, y1, thickness/2, color); return; }
+  const int ox = (int)roundf(-dy / length * (thickness-1) * 0.5f);
+  const int oy = (int)roundf(dx / length * (thickness-1) * 0.5f);
+  for (int i=0; i<thickness; i++) {
+    const float shift = i - (thickness-1) * 0.5f;
+    const int sx = (int)roundf(ox == 0 ? 0 : (-dy / length) * shift);
+    const int sy = (int)roundf(oy == 0 ? 0 : (dx / length) * shift);
+    gfx->drawLine(x1+sx,y1+sy,x2+sx,y2+sy,color);
+  }
+}
 static void turnArrow(int type, int cx, int cy) {
-  if (type == 3) { gfx->drawCircle(cx, cy, 27, GOLD); gfx->drawCircle(cx, cy, 20, GOLD); gfx->drawLine(cx-10,cy,cx+10,cy,GOLD); return; }
-  if (type == 0) { gfx->drawLine(cx,cy+25,cx,cy-20,GOLD); gfx->drawLine(cx,cy-20,cx-11,cy-7,GOLD); gfx->drawLine(cx,cy-20,cx+11,cy-7,GOLD); return; }
+  if (type == 3) {
+    gfx->drawCircle(cx, cy, 28, GOLD); gfx->drawCircle(cx, cy, 22, GOLD);
+    thickLine(cx-12,cy,cx+12,cy,GOLD,4); return;
+  }
+  if (type == 0) {
+    thickLine(cx,cy+27,cx,cy-22,GOLD,4);
+    thickLine(cx,cy-22,cx-13,cy-7,GOLD,4);
+    thickLine(cx,cy-22,cx+13,cy-7,GOLD,4); return;
+  }
   int d = type == 1 ? -1 : 1;
-  gfx->drawLine(cx,cy+24,cx,cy-2,GOLD); gfx->drawLine(cx,cy-2,cx+d*20,cy-2,GOLD);
-  gfx->drawLine(cx+d*20,cy-2,cx+d*9,cy-14,GOLD); gfx->drawLine(cx+d*20,cy-2,cx+d*9,cy+10,GOLD);
+  thickLine(cx,cy+26,cx,cy-2,GOLD,4);
+  thickLine(cx,cy-2,cx+d*22,cy-2,GOLD,4);
+  thickLine(cx+d*22,cy-2,cx+d*10,cy-15,GOLD,4);
+  thickLine(cx+d*22,cy-2,cx+d*10,cy+11,GOLD,4);
 }
 // Fixed navigation chrome is rendered once and kept as a PSRAM snapshot.
 // Each frame restores this clean base, then draws only the moving map and values.
@@ -272,11 +294,8 @@ static void drawNavigation() {
     const uint16_t roadColor = s.style >= 3 ? 0xBDF7 :
                                s.style == 2 ? 0x9CF3 :
                                s.style == 1 ? 0x6B4D : 0x4208;
-    if (s.style >= 3) {
-      gfx->drawLine(cx+s.x1,cy+s.y1-1,cx+s.x2,cy+s.y2-1,roadColor);
-      gfx->drawLine(cx+s.x1,cy+s.y1+1,cx+s.x2,cy+s.y2+1,roadColor);
-    }
-    gfx->drawLine(cx+s.x1,cy+s.y1,cx+s.x2,cy+s.y2,roadColor);
+    thickLine(cx+s.x1,cy+s.y1,cx+s.x2,cy+s.y2,roadColor,
+              s.style >= 2 ? 4 : 3);
   }
   // Ten-pixel route stroke with a bright centre line for visibility at a glance.
   for (uint8_t i=1;i<nav.routeCount;i++) {
@@ -284,15 +303,14 @@ static void drawNavigation() {
     int x2=cx+nav.route[i].x, y2=cy+nav.route[i].y;
     for(int off=-5;off<=5;off++) gfx->drawLine(x1,y1+off,x2,y2+off,off==0?WHITE:ROUTE);
   }
-  gfx->fillCircle(cx,cy,9,WHITE);
-  gfx->fillTriangle(cx,cy-21,cx-9,cy+4,cx+9,cy+4,GOLD);
-  // OpenFreeMap / OpenMapTiles / OpenStreetMap attribution for the road data.
-  gfx->setTextSize(1); gfx->setTextColor(MUTED);
-  gfx->setCursor(128,430); gfx->print("OpenFreeMap | OpenMapTiles | OSM");
+  // Larger, clearer rider marker anchored below screen centre.
+  gfx->fillCircle(cx,cy+2,13,WHITE);
+  gfx->fillTriangle(cx,cy-31,cx-14,cy+9,cx+14,cy+9,GOLD);
 
-  // Dynamic turn/distance fields are cleared locally, never by clearing the panel.
-  gfx->setTextColor(MUTED); gfx->setTextSize(1);
-  gfx->setCursor(91,66); gfx->print("DISTANCE TO TURN");
+  // The data provider credit is shown in the app's map information instead
+  // of occupying the bottom edge of this compact riding display.
+
+  // Distance is self-explanatory; omit the redundant heading label.
   char d[18];
   const bool longDistance = nav.imperial ? nav.distanceM >= 1609 : nav.distanceM >= 1000;
   if(nav.imperial) {
@@ -305,7 +323,7 @@ static void drawNavigation() {
   int16_t dx,dy; uint16_t dw,dh;
   gfx->setTextSize(3); gfx->getTextBounds(d,0,0,&dx,&dy,&dw,&dh);
   gfx->setTextColor(WHITE); gfx->setCursor(80+(148-(int)dw)/2,84); gfx->print(d);
-  const char *distanceUnit = nav.imperial ? (longDistance ? "mi" : "ft") : (longDistance ? "km" : "metres");
+  const char *distanceUnit = nav.imperial ? (longDistance ? "mi" : "ft") : (longDistance ? "km" : "m");
   gfx->setTextSize(1); gfx->setTextColor(GOLD);
   gfx->getTextBounds(distanceUnit,0,0,&dx,&dy,&dw,&dh);
   gfx->setCursor(80+(148-(int)dw)/2,116); gfx->print(distanceUnit);
@@ -346,17 +364,18 @@ static void drawNavigation() {
   lastRenderedNavWaiting = waitingForPhone;
 }
 static void drawTelemetry() {
-  gfx->fillScreen(BLACK); header("TELEMETRY");
-  gfx->setTextColor(MUTED); gfx->setTextSize(2); centered("LEAN ANGLE",133,2,MUTED);
+  gfx->fillScreen(BLACK);
+  gfx->setTextColor(GOLD); gfx->setTextSize(2); centered("LEAN ANGLE",38,2,GOLD);
   char lean[20]; snprintf(lean,sizeof(lean),"%.1f",motion.filteredLeanDeg);
   centered(lean,190,7,GOLD);
   centered("DEGREES",285,1,MUTED);
   gfx->setTextColor(motion.online?GREEN:RED); gfx->setTextSize(1);
   centered(motion.online?(calibrationValid?"CALIBRATED":"NOT CALIBRATED"):"IMU NOT DETECTED",345,1,motion.online?GREEN:RED);
-  footer();
-}
+ }
 static void drawCalibration() {
-  gfx->fillScreen(BLACK); header("IMU ZERO"); centered("SENSOR CALIBRATION",74,2,GOLD);
+  gfx->fillScreen(BLACK);
+  gfx->setTextColor(GOLD); gfx->setTextSize(2); centered("CALIBRATION",38,2,GOLD);
+  centered("SENSOR REFERENCE",78,2,GOLD);
   centered("Keep the bike upright and still",112,1,MUTED); centered("on level ground.",130,1,MUTED);
   gfx->drawCircle(233,245,82,0x4208); gfx->drawCircle(233,245,76,0x2104);
   if(calibrationRunning) {
@@ -366,7 +385,7 @@ static void drawCalibration() {
   } else if(calibrationValid) { centered("CALIBRATED",226,2,GREEN); centered("Reference saved",257,1,MUTED); }
   else if(calibrationUnstable) { centered("NOT STABLE",226,2,RED); centered("Try again when still",257,1,MUTED); }
   else { centered("READY",226,2,WHITE); centered("Tap to start",257,1,MUTED); }
-  centered("Calibration is a reference only,",355,1,MUTED); centered("not a riding safety system.",371,1,MUTED); footer();
+  centered("Calibration is a reference only,",355,1,MUTED); centered("not a riding safety system.",371,1,MUTED);
 }
 static void renderPage() {
   if(currentPage==PAGE_NAV) drawNavigation(); else if(currentPage==PAGE_TELEMETRY) drawTelemetry(); else drawCalibration();
