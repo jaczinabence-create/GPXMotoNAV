@@ -138,31 +138,7 @@ jobs:
               raise SystemExit("compileSdk 36 verification failed")
           print(f"Verified app compileSdk 36 in {gradle}; updated line(s): {matches}")
 
-          # Configure Android library plugins at plugin-application time.
-          # This reaches Flutter plugins such as file_picker, not just :app.
-          root_gradle = Path("android/build.gradle.kts")
-          if not root_gradle.exists():
-              raise SystemExit("Root Android Gradle Kotlin file is missing")
-          root_text = root_gradle.read_text()
-          marker = "// GPXMOTONAV_ANDROID_SUBPROJECT_COMPILE_SDK"
-          if marker not in root_text:
-              root_text += """
-
-          // GPXMOTONAV_ANDROID_SUBPROJECT_COMPILE_SDK
-          subprojects {
-              plugins.withId("com.android.library") {
-                  val androidExtension = extensions.findByName("android")
-                  val compileSdkSetter = androidExtension?.javaClass?.methods?.firstOrNull {
-                      it.name == "compileSdkVersion" &&
-                          it.parameterCount == 1 &&
-                          it.parameterTypes[0] == Int::class.javaPrimitiveType
-                  } ?: throw GradleException("Cannot configure Android library compileSdk")
-                  compileSdkSetter.invoke(androidExtension, 36)
-              }
-          }
-          """
-              root_gradle.write_text(root_text)
-          print("Registered compileSdk 36 configuration for Android library plugins.")
+          print("Verified app compileSdk 36; dependency compatibility is handled by pubspec overrides.")
           PY
 
       - name: Build Android APK
