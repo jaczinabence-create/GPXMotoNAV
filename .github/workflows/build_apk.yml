@@ -173,7 +173,7 @@ jobs:
                   gradle.write_text("\n".join(lines) + "\n")
                   patched.append(str(gradle))
 
-          picker = [p for p in patched if p.parent.parent.name.startswith("file_picker-")]
+          picker = [p for p in patched if Path(p).parent.parent.name.startswith("file_picker-")]
           if not picker:
               raise SystemExit("file_picker Android Gradle compileSdk was not updated; refusing to continue")
 
