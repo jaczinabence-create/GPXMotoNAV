@@ -513,17 +513,14 @@ static void updateNavAnimation() {
         nav.route[i] = navTarget.route[i];
       }
     }
+    // Road segments are re-selected and re-ordered by the phone on every
+    // navigation update. Interpolating them by array index morphs unrelated
+    // streets into each other, producing crossing/jumping lines. Apply the
+    // latest road geometry as a coherent set; keep smooth interpolation for
+    // the route and navigation values above.
     nav.roadCount = navTarget.roadCount;
     for (uint8_t i = 0; i < nav.roadCount; ++i) {
-      if (i < navFrom.roadCount) {
-        nav.roads[i].x1 = (int16_t)lerpInt(navFrom.roads[i].x1, navTarget.roads[i].x1);
-        nav.roads[i].y1 = (int16_t)lerpInt(navFrom.roads[i].y1, navTarget.roads[i].y1);
-        nav.roads[i].x2 = (int16_t)lerpInt(navFrom.roads[i].x2, navTarget.roads[i].x2);
-        nav.roads[i].y2 = (int16_t)lerpInt(navFrom.roads[i].y2, navTarget.roads[i].y2);
-        nav.roads[i].style = navTarget.roads[i].style;
-      } else {
-        nav.roads[i] = navTarget.roads[i];
-      }
+      nav.roads[i] = navTarget.roads[i];
     }
   }
   if (currentPage == PAGE_NAV) renderPage();
