@@ -9,6 +9,9 @@
 #include <BLEServer.h>
 #include <BLEUtils.h>
 #include <BLE2902.h>
+#include <WiFi.h>
+#include <WebServer.h>
+#include <Update.h>
 #include "Arduino_GFX_Library.h"
 #include "pin_config.h"
 #include "SensorQMI8658.hpp"
@@ -63,6 +66,15 @@ SensorQMI8658 imu;
 TouchDrvCSTXXX touch;
 Preferences prefs;
 BLECharacteristic *navCharacteristic = nullptr;
+
+// Wi-Fi OTA is enabled on demand by an authenticated BLE-side command.
+static constexpr char OTA_AP_SSID[] = "GPXMotoNAV-UPDATE";
+static constexpr char OTA_AP_PASSWORD[] = "GPXnav-OTA-26";
+WebServer otaServer(80);
+bool otaServerStarted = false;
+bool otaUploadOk = false, otaUploadFinished = false;
+bool otaRestartPending = false;
+uint32_t otaRestartAtMs = 0;
 
 enum Page : uint8_t { PAGE_NAV = 0, PAGE_TELEMETRY = 1, PAGE_CALIBRATION = 2 };
 Page currentPage = PAGE_NAV;
@@ -624,6 +636,62 @@ static uint16_t decodeBase64(
   return written;
 }
 
+static void startOtaAccessPoint() {
+  if (otaServerStarted) return;
+  WiFi.mode(WIFI_AP);
+  if (!WiFi.softAP(OTA_AP_SSID, OTA_AP_PASSWORD)) {
+    Serial.println("OTA access point failed to start");
+    return;
+  }
+
+  otaServer.on("/", HTTP_GET, []() {
+    otaServer.send(200, "text/plain", "GPXMotoNAV OTA READY");
+  });
+  otaServer.on("/update", HTTP_POST,
+    []() {
+      const bool success = otaUploadOk && otaUploadFinished;
+      otaServer.sendHeader("Connection", "close");
+      otaServer.send(success ? 200 : 500, "text/plain",
+                     success ? "Firmware accepted. Device restarting."
+                             : "Firmware update failed.");
+      if (success) {
+        otaRestartPending = true;
+        otaRestartAtMs = millis();
+      }
+    },
+    []() {
+      HTTPUpload &upload = otaServer.upload();
+      if (upload.status == UPLOAD_FILE_START) {
+        otaUploadOk = Update.begin(UPDATE_SIZE_UNKNOWN);
+        otaUploadFinished = false;
+        Serial.printf("OTA upload started: %s\n", upload.filename.c_str());
+        if (!otaUploadOk) Serial.printf("OTA begin failed: %s\n", Update.errorString());
+      } else if (upload.status == UPLOAD_FILE_WRITE) {
+        if (otaUploadOk && Update.write(upload.buf, upload.currentSize) != upload.currentSize) {
+          otaUploadOk = false;
+          Update.abort();
+          Serial.printf("OTA write failed: %s\n", Update.errorString());
+        }
+      } else if (upload.status == UPLOAD_FILE_END) {
+        if (otaUploadOk) otaUploadOk = Update.end(true);
+        otaUploadFinished = otaUploadOk;
+        Serial.printf("OTA upload finished: %u bytes, success=%s\n",
+                      upload.totalSize, otaUploadFinished ? "yes" : "no");
+        if (!otaUploadFinished) Serial.printf("OTA end failed: %s\n", Update.errorString());
+      } else if (upload.status == UPLOAD_FILE_ABORTED) {
+        Update.abort();
+        otaUploadOk = false;
+        otaUploadFinished = false;
+        Serial.println("OTA upload aborted");
+      }
+    }
+  );
+  otaServer.begin();
+  otaServerStarted = true;
+  Serial.printf("OTA ready. Connect to %s, then POST firmware to http://%s/update\n",
+                OTA_AP_SSID, WiFi.softAPIP().toString().c_str());
+}
+
 static void processPacket() {
   uint8_t localPacket[513] = {0};
   uint16_t localLength = 0;
@@ -636,6 +704,12 @@ static void processPacket() {
   }
   portEXIT_CRITICAL(&packetMux);
   if (localLength == 0) return;
+
+  // The Android app requests OTA mode over the existing BLE characteristic.
+  if (localLength == 9 && memcmp(localPacket, "OTA_START", 9) == 0) {
+    startOtaAccessPoint();
+    return;
+  }
 
   // Binary frames arrive as an ASCII Base64 envelope so Arduino String never
   // truncates the embedded zero bytes in the compact payload.
@@ -730,6 +804,8 @@ void setup() {
 }
 void loop() {
   updateImu(); notifyImu(); processPacket(); handleTouch();
+  if (otaServerStarted) otaServer.handleClient();
+  if (otaRestartPending && millis() - otaRestartAtMs > 1500) ESP.restart();
   if (currentPage == PAGE_NAV) {
     const bool waitingForPhone = !nav.received || millis() - nav.lastPacketMs > 5000;
     if (lastRenderedBleConnected != bleConnected || lastRenderedNavWaiting != waitingForPhone) {
