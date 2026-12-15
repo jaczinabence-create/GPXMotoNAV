@@ -141,44 +141,6 @@ jobs:
           print("Verified app compileSdk 36; dependency compatibility is handled by pubspec overrides.")
           PY
 
-      - name: Align Flutter plugin Android SDK levels
-        run: |
-          python3 - << 'PY'
-          from pathlib import Path
-          import re
-
-          pub_cache = Path.home() / ".pub-cache" / "hosted" / "pub.dev"
-          if not pub_cache.exists():
-              raise SystemExit("Pub cache directory not found")
-
-          patched = []
-          for gradle in pub_cache.glob("*/android/build.gradle*"):
-              if gradle.suffix not in (".gradle", ".kts"):
-                  continue
-              source = gradle.read_text()
-              updated = re.sub(
-                  r'(?m)^(\\s*compileSdkVersion\\s+)\\d+',
-                  r'\\g<1>35',
-                  source
-              )
-              updated = re.sub(
-                  r'(?m)^(\\s*compileSdk\\s*=\\s*)\\d+',
-                  r'\\g<1>35',
-                  updated
-              )
-              if updated != source:
-                  gradle.write_text(updated)
-                  patched.append(str(gradle))
-
-          print("Patched Android plugin SDK declarations:")
-          for item in patched:
-              print(" -", item)
-
-          picker = [p for p in patched if "file_picker-" in p]
-          if not picker:
-              raise SystemExit("file_picker Android compileSdk declaration was not patched")
-          PY
-
       - name: Build Android APK
         run: flutter build apk --release
 
