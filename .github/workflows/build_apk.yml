@@ -69,6 +69,30 @@ jobs:
                   pass
           EOF
 
+      - name: Enforce Android compileSdk 36
+        run: |
+          python3 - << 'PY'
+          from pathlib import Path
+          import re
+
+          candidates = list(Path("android/app").glob("build.gradle*"))
+          if not candidates:
+              raise SystemExit("Android app Gradle file was not generated")
+
+          updated = False
+          for path in candidates:
+              source = path.read_text()
+              revised, count = re.subn(r"(?m)^(\\s*compileSdk\\s*=\\s*).+$", r"\\g<1>36", source)
+              if count == 0:
+                  revised, count = re.subn(r"(?m)^(\\s*compileSdkVersion\\s+).+$", r"\\g<1>36", source)
+              if count:
+                  path.write_text(revised)
+                  updated = True
+                  print(f"Set compileSdk 36 in {path}")
+          if not updated:
+              raise SystemExit("Could not find compileSdk declaration to update")
+          PY
+
       - name: Generate Android Launcher Icons from assets/icon.png
         run: |
           python3 -m pip install pillow
