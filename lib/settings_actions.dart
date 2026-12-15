@@ -284,6 +284,74 @@ extension _SettingsActions on _MotoNavScreenState {
             color: racingPanel,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16),
                 side: const BorderSide(color: racingBorder)),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  const Icon(Icons.system_update_alt, color: Color(0xFFD4AF37)),
+                  const SizedBox(width: 10),
+                  Text(isHu ? 'ESP32 firmware frissítés' : 'ESP32 firmware update',
+                    style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold)),
+                ]),
+                const SizedBox(height: 8),
+                Text(isHu
+                    ? 'Vezeték nélküli frissítés Wi-Fi-n keresztül. Első alkalommal az OTA-képes firmware-t még USB-n kell telepíteni.'
+                    : 'Wireless update over Wi-Fi. The first OTA-enabled firmware must still be installed over USB.',
+                  style: const TextStyle(color: Colors.white60, fontSize: 12)),
+                const SizedBox(height: 12),
+                SizedBox(width: double.infinity, child: ElevatedButton.icon(
+                  onPressed: connectedDevice != null && !isFirmwareUploading ? _requestOtaMode : null,
+                  icon: const Icon(Icons.wifi),
+                  label: Text(isHu ? 'Frissítő Wi-Fi indítása' : 'Start update Wi-Fi'),
+                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFD4AF37), foregroundColor: Colors.black),
+                )),
+                if (otaAccessPointRequested) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF101820),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: racingBorder),
+                    ),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(isHu ? '1. Csatlakozz a telefon Wi-Fi beállításaiban:' : '1. Connect in your phone Wi-Fi settings:',
+                        style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                      const SizedBox(height: 6),
+                      const SelectableText('GPXMotoNAV-UPDATE',
+                        style: TextStyle(color: Color(0xFFD4AF37), fontWeight: FontWeight.bold)),
+                      const SelectableText('Jelszó: GPXnav-OTA-26',
+                        style: TextStyle(color: Colors.white70, fontSize: 12)),
+                      const SizedBox(height: 6),
+                      Text(isHu ? 'Ha a telefon internet nélküli hálózatra figyelmeztet, válaszd a kapcsolat megtartását.' : 'If Android warns that this network has no internet, choose to stay connected.',
+                        style: const TextStyle(color: Colors.white54, fontSize: 11)),
+                    ]),
+                  ),
+                  const SizedBox(height: 10),
+                  SizedBox(width: double.infinity, child: OutlinedButton.icon(
+                    onPressed: isFirmwareUploading ? null : _selectAndUploadFirmware,
+                    icon: isFirmwareUploading
+                        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                        : const Icon(Icons.upload_file),
+                    label: Text(isFirmwareUploading
+                        ? (isHu ? 'Firmware feltöltése...' : 'Uploading firmware...')
+                        : (isHu ? 'Firmware .bin kiválasztása és feltöltése' : 'Select and upload firmware .bin')),
+                  )),
+                  const SizedBox(height: 6),
+                  Text(isHu
+                      ? 'A GitHub Actions firmware ZIP-ből a GPXMotoNAV_S3.ino.bin fájlt válaszd ki, ne a merged fájlt.'
+                      : 'From the GitHub Actions firmware ZIP, select GPXMotoNAV_S3.ino.bin, not the merged image.',
+                    style: const TextStyle(color: Colors.white54, fontSize: 11)),
+                ],
+              ]),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Card(
+            color: racingPanel,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16),
+                side: const BorderSide(color: racingBorder)),
             child: SwitchListTile(
               value: speedLimitAlertEnabled,
               onChanged: _setSpeedLimitAlert,
