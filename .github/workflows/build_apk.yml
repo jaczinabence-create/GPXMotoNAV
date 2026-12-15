@@ -73,24 +73,26 @@ jobs:
         run: |
           python3 - << 'PY'
           from pathlib import Path
-          import re
 
-          candidates = list(Path("android/app").glob("build.gradle*"))
-          if not candidates:
+          gradle = Path("android/app/build.gradle.kts")
+          if not gradle.exists():
+              gradle = Path("android/app/build.gradle")
+          if not gradle.exists():
               raise SystemExit("Android app Gradle file was not generated")
 
-          updated = False
-          for path in candidates:
-              source = path.read_text()
-              revised, count = re.subn(r"(?m)^(\s*compileSdk\s*=\s*).+$", r"\g<1>36", source)
-              if count == 0:
-                  revised, count = re.subn(r"(?m)^(\s*compileSdkVersion\s+).+$", r"\g<1>36", source)
-              if count:
-                  path.write_text(revised)
-                  updated = True
-                  print(f"Set compileSdk 36 in {path}")
-          if not updated:
-              raise SystemExit("Could not find compileSdk declaration to update")
+          lines = gradle.read_text().splitlines()
+          changed = False
+          for i, line in enumerate(lines):
+              stripped = line.strip()
+              if stripped.startswith("compileSdk") and ("=" in stripped or stripped.startswith("compileSdkVersion")):
+                  indent = line[:len(line) - len(line.lstrip())]
+                  key = "compileSdkVersion" if stripped.startswith("compileSdkVersion") else "compileSdk"
+                  lines[i] = f"{indent}{key} = 36" if key == "compileSdk" else f"{indent}{key} 36"
+                  changed = True
+                  print(f"Updated line {i + 1}: {lines[i]}")
+          if not changed:
+              raise SystemExit("No compileSdk declaration found in " + str(gradle))
+          gradle.write_text("\n".join(lines) + "\n")
           PY
 
       - name: Generate Android Launcher Icons from assets/icon.png
