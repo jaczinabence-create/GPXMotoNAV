@@ -4,6 +4,7 @@ import 'dart:math';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
@@ -16,6 +17,7 @@ import 'startup_screen.dart';
 import 'racing_ui.dart';
 part 'location_actions.dart';
 part 'bluetooth_actions.dart';
+part 'firmware_update_actions.dart';
 part 'search_actions.dart';
 part 'navigation_actions.dart';
 part 'simulation_actions.dart';
@@ -193,6 +195,8 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
 
   bool isSimulating = false;
   bool isConnecting = false;
+  bool otaAccessPointRequested = false;
+  bool isFirmwareUploading = false;
   int simIndex = 0;
 
   static const Map<String, Map<String, String>> _strings = {
