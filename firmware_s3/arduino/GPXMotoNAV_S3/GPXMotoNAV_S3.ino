@@ -307,15 +307,19 @@ static void drawNavigation() {
     thickLine(cx+s.x1,cy+s.y1,cx+s.x2,cy+s.y2,roadColor,
               s.style >= 2 ? 4 : 3);
   }
-  // Ten-pixel route stroke with a bright centre line for visibility at a glance.
+  // Beeline-inspired route: a single solid white stroke with rounded joins.
+  // The phone keeps the rider at the origin, so this line starts beneath the marker.
   for (uint8_t i=1;i<nav.routeCount;i++) {
-    int x1=cx+nav.route[i-1].x, y1=cy+nav.route[i-1].y;
-    int x2=cx+nav.route[i].x, y2=cy+nav.route[i].y;
-    for(int off=-5;off<=5;off++) gfx->drawLine(x1,y1+off,x2,y2+off,off==0?WHITE:ROUTE);
+    const int x1=cx+nav.route[i-1].x, y1=cy+nav.route[i-1].y;
+    const int x2=cx+nav.route[i].x, y2=cy+nav.route[i].y;
+    thickLine(x1,y1,x2,y2,WHITE,12);
+    gfx->fillCircle(x1,y1,6,WHITE);
+    gfx->fillCircle(x2,y2,6,WHITE);
   }
-  // Larger, clearer rider marker anchored below screen centre.
-  gfx->fillCircle(cx,cy+2,13,WHITE);
-  gfx->fillTriangle(cx,cy-31,cx-14,cy+9,cx+14,cy+9,GOLD);
+  // A single forward-pointing rider chevron; remove the old combined circle/arrow.
+  // Dark outer silhouette keeps the white marker readable over the route.
+  gfx->fillTriangle(cx,cy-29,cx-17,cy+13,cx+17,cy+13,BLACK);
+  gfx->fillTriangle(cx,cy-24,cx-11,cy+8,cx+11,cy+8,WHITE);
 
   // The data provider credit is shown in the app's map information instead
   // of occupying the bottom edge of this compact riding display.
