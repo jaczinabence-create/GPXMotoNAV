@@ -136,7 +136,30 @@ jobs:
           verified = gradle.read_text()
           if not any(line.strip() in ("compileSdk = 36", "compileSdkVersion 36", "compileSdkVersion = 36") for line in verified.splitlines()):
               raise SystemExit("compileSdk 36 verification failed")
-          print(f"Verified compileSdk 36 in {gradle}; updated line(s): {matches}")
+          print(f"Verified app compileSdk 36 in {gradle}; updated line(s): {matches}")
+
+          # Apply the same SDK level to Android plugin modules (for example file_picker).
+          root_gradle = Path("android/build.gradle.kts")
+          if not root_gradle.exists():
+              raise SystemExit("Root Android Gradle Kotlin file is missing")
+          root_text = root_gradle.read_text()
+          marker = "// GPXMOTONAV_ANDROID_SUBPROJECT_COMPILE_SDK"
+          if marker not in root_text:
+              root_text += f"""
+
+          {marker}
+          subprojects {{
+              project.evaluationDependsOn(":app")
+          }}
+          subprojects {{
+              afterEvaluate {{
+                  (extensions.findByName("android") as? com.android.build.gradle.BaseExtension)
+                      ?.compileSdkVersion(36)
+              }}
+          }}
+          """
+              root_gradle.write_text(root_text)
+          print("Configured compileSdk 36 for every Android subproject.")
           PY
 
       - name: Build Android APK
