@@ -131,7 +131,7 @@ jobs:
 
           if not matches:
               raise SystemExit("No compileSdk declaration found in " + str(gradle))
-                  gradle.write_text("\n".join(lines) + "\n")
+          gradle.write_text("\n".join(lines) + "\n")
 
           verified = gradle.read_text()
           if not any(line.strip() in ("compileSdk = 36", "compileSdkVersion 36", "compileSdkVersion = 36") for line in verified.splitlines()):
@@ -170,7 +170,7 @@ jobs:
                       changed = True
 
               if changed:
-                  gradle.write_text("\\n".join(lines) + "\\n")
+                  gradle.write_text("\n".join(lines) + "\n")
                   patched.append(str(gradle))
 
           picker = [p for p in patched if p.parent.parent.name.startswith("file_picker-")]
