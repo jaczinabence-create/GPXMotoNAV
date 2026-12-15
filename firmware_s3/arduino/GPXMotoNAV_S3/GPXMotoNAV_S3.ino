@@ -298,14 +298,15 @@ static void drawNavigation() {
 
   // Rider anchor sits lower to prioritize the road ahead.
   const int cx=233, cy=265;
-  // Roads occupy the full available map area, with stronger contrast on pure black.
+  // Quiet Beeline-style road context: background streets stay thin and
+  // subdued so the active route remains the unmistakable visual priority.
   for (uint8_t i=0;i<nav.roadCount;i++) {
     auto &s=nav.roads[i];
-    const uint16_t roadColor = s.style >= 3 ? 0xBDF7 :
-                               s.style == 2 ? 0x9CF3 :
-                               s.style == 1 ? 0x6B4D : 0x4208;
-    thickLine(cx+s.x1,cy+s.y1,cx+s.x2,cy+s.y2,roadColor,
-              s.style >= 2 ? 4 : 3);
+    const uint16_t roadColor = s.style >= 3 ? 0x6B4D :
+                               s.style == 2 ? 0x4A69 :
+                               s.style == 1 ? 0x3186 : 0x2104;
+    const uint8_t roadWidth = s.style >= 2 ? 2 : 1;
+    thickLine(cx+s.x1,cy+s.y1,cx+s.x2,cy+s.y2,roadColor,roadWidth);
   }
   // Beeline-inspired route: a single solid white stroke with rounded joins.
   // The phone keeps the rider at the origin, so this line starts beneath the marker.
