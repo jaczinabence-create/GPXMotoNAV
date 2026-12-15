@@ -82,9 +82,9 @@ jobs:
           updated = False
           for path in candidates:
               source = path.read_text()
-              revised, count = re.subn(r"(?m)^(\\s*compileSdk\\s*=\\s*).+$", r"\\g<1>36", source)
+              revised, count = re.subn(r"(?m)^(\s*compileSdk\s*=\s*).+$", r"\g<1>36", source)
               if count == 0:
-                  revised, count = re.subn(r"(?m)^(\\s*compileSdkVersion\\s+).+$", r"\\g<1>36", source)
+                  revised, count = re.subn(r"(?m)^(\s*compileSdkVersion\s+).+$", r"\g<1>36", source)
               if count:
                   path.write_text(revised)
                   updated = True
