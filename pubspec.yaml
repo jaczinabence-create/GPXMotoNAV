@@ -20,6 +20,10 @@ dependencies:
   vector_tile: ^2.0.1
   path_provider: ^2.1.5
 
+dependency_overrides:
+  # Keep the Android lifecycle plugin compatible with the generated API 34 library module.
+  flutter_plugin_android_lifecycle: 2.0.26
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
