@@ -69,32 +69,6 @@ jobs:
                   pass
           EOF
 
-      - name: Enforce Android compileSdk 36
-        run: |
-          python3 - << 'PY'
-          from pathlib import Path
-
-          gradle = Path("android/app/build.gradle.kts")
-          if not gradle.exists():
-              gradle = Path("android/app/build.gradle")
-          if not gradle.exists():
-              raise SystemExit("Android app Gradle file was not generated")
-
-          lines = gradle.read_text().splitlines()
-          changed = False
-          for i, line in enumerate(lines):
-              stripped = line.strip()
-              if stripped.startswith("compileSdk") and ("=" in stripped or stripped.startswith("compileSdkVersion")):
-                  indent = line[:len(line) - len(line.lstrip())]
-                  key = "compileSdkVersion" if stripped.startswith("compileSdkVersion") else "compileSdk"
-                  lines[i] = f"{indent}{key} = 36" if key == "compileSdk" else f"{indent}{key} 36"
-                  changed = True
-                  print(f"Updated line {i + 1}: {lines[i]}")
-          if not changed:
-              raise SystemExit("No compileSdk declaration found in " + str(gradle))
-          gradle.write_text("\n".join(lines) + "\n")
-          PY
-
       - name: Generate Android Launcher Icons from assets/icon.png
         run: |
           python3 -m pip install pillow
@@ -129,10 +103,44 @@ jobs:
                   os.remove(os.path.join(anydpi, f))
           EOF
 
-      - name: Install dependencies & Build Android APK
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Configure and verify Android SDK level
         run: |
-          flutter pub get
-          flutter build apk --release
+          python3 - << 'PY'
+          from pathlib import Path
+
+          candidates = [
+              Path("android/app/build.gradle.kts"),
+              Path("android/app/build.gradle"),
+          ]
+          gradle = next((p for p in candidates if p.exists()), None)
+          if gradle is None:
+              raise SystemExit("Android app Gradle file was not generated")
+
+          lines = gradle.read_text().splitlines()
+          matches = []
+          for i, line in enumerate(lines):
+              stripped = line.strip()
+              if stripped.startswith("compileSdk"):
+                  indent = line[:len(line) - len(line.lstrip())]
+                  key = "compileSdkVersion" if stripped.startswith("compileSdkVersion") else "compileSdk"
+                  lines[i] = f"{indent}{key} = 36" if key == "compileSdk" else f"{indent}{key} 36"
+                  matches.append(i + 1)
+
+          if not matches:
+              raise SystemExit("No compileSdk declaration found in " + str(gradle))
+          gradle.write_text("\n".join(lines) + "\n")
+
+          verified = gradle.read_text()
+          if not any(line.strip() in ("compileSdk = 36", "compileSdkVersion 36", "compileSdkVersion = 36") for line in verified.splitlines()):
+              raise SystemExit("compileSdk 36 verification failed")
+          print(f"Verified compileSdk 36 in {gradle}; updated line(s): {matches}")
+          PY
+
+      - name: Build Android APK
+        run: flutter build apk --release
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
