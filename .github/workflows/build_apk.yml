@@ -61,6 +61,8 @@ jobs:
                       g = f.read()
                   g = g.replace("minSdk = flutter.minSdkVersion", "minSdk = 21")
                   g = g.replace("minSdkVersion flutter.minSdkVersion", "minSdkVersion 21")
+                  g = g.replace("compileSdk = flutter.compileSdkVersion", "compileSdk = 36")
+                  g = g.replace("compileSdkVersion flutter.compileSdkVersion", "compileSdkVersion 36")
                   with open(gradle_file, "w") as f:
                       f.write(g)
               except FileNotFoundError:
