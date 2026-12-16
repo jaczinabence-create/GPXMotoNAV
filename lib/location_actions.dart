@@ -1,11 +1,6 @@
 part of 'main.dart';
 
 extension _LocationActions on _MotoNavScreenState {
-  DateTime? _lastAcceptedGpsTime;
-  LatLng? _lastAcceptedGpsPosition;
-  double _lastAcceptedGpsSpeed = 0;
-  double _lastAcceptedGpsAccuracy = 0;
-
   Future<void> _initPermissionsAndLocation() async {
     await [
       Permission.location,
