@@ -29,7 +29,7 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Download latest Geofabrik UK extract
         run: |
-          curl --fail --location --retry 3 --retry-delay 5 \
+          curl --fail --location --retry 6 --retry-all-errors --retry-delay 10 --connect-timeout 30 --max-time 1800 \
             https://download.geofabrik.de/europe/united-kingdom-latest.osm.pbf \
             --output united-kingdom-latest.osm.pbf
       - name: Convert PBF to indexed road map
