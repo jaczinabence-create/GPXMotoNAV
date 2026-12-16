@@ -1,0 +1,47 @@
+name: Build GPXMotoNAV UK SD Map Data - HYBRID
+
+on:
+  push:
+    branches: [ feature/hybrid-sdmap-uk ]
+    paths:
+      - 'hybrid_map/**'
+      - '.github/workflows/build_uk_sd_map.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-uk-map:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout HYBRID branch
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install map converter
+        run: python -m pip install --upgrade pip osmium
+      - name: Test map format and converter
+        working-directory: hybrid_map
+        run: python -m unittest discover -s tests -v
+      - name: Download latest Geofabrik UK extract
+        run: |
+          curl --fail --location --retry 3 --retry-delay 5 \
+            https://download.geofabrik.de/europe/united-kingdom-latest.osm.pbf \
+            --output united-kingdom-latest.osm.pbf
+      - name: Convert PBF to indexed road map
+        run: |
+          python hybrid_map/build_uk_map.py \
+            --input united-kingdom-latest.osm.pbf \
+            --output GPXMotoNAV-UK.gpm
+      - name: Upload UK microSD map package
+        uses: actions/upload-artifact@v4
+        with:
+          name: GPXMotoNAV-UK-SD-MAP
+          path: GPXMotoNAV-UK.gpm
+          if-no-files-found: error
+          retention-days: 30
