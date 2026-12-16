@@ -142,6 +142,8 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
   Timer? themeTimer;
   Timer? tripSaveTimer;
   Timer? navSendTimer;
+  Timer? bleReconnectTimer;
+  int bleReconnectAttempt = 0;
   bool isSendingNavigation = false;
   bool navUpdateQueued = false;
 
@@ -282,6 +284,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     themeTimer?.cancel();
     tripSaveTimer?.cancel();
     navSendTimer?.cancel();
+    bleReconnectTimer?.cancel();
     searchDebounce?.cancel();
     scanSubscription?.cancel();
     connectionSubscription?.cancel();
