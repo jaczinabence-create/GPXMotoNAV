@@ -5,7 +5,8 @@ The ESP32 reads only nearby grid cells; it never parses PBF or loads the UK map
 into RAM. Format is little-endian and documented in README.md.
 """
 from __future__ import annotations
-import argparse, math, sqlite3, struct, tempfile
+import argparse, json, math, sqlite3, struct, tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 try:
@@ -134,14 +135,18 @@ class RoadHandler(osmium.SimpleHandler):
             return
         if any(way.tags.get(key, "").lower() in BLOCKED for key in ("access","motor_vehicle","motorcycle")):
             return
-        points = []
+        previous = None
         for node in way.nodes:
-            if node.location.valid():
-                lon, lat = node.location.lon, node.location.lat
-                if inside(lon,lat):
-                    points.append((lon,lat))
-        for a,b in zip(points,points[1:]):
-            self.writer.add_segment(road_class,a[0],a[1],b[0],b[1])
+            if not node.location.valid():
+                previous = None
+                continue
+            current = (node.location.lon, node.location.lat)
+            # Never join two in-bounds points across an omitted out-of-bounds
+            # node: that would create fictitious roads across sea/borders.
+            if previous is not None and inside(*previous) and inside(*current):
+                self.writer.add_segment(road_class, previous[0], previous[1],
+                                        current[0], current[1])
+            previous = current
         self.ways_seen += 1
 
 def verify(path):
@@ -201,9 +206,29 @@ def main():
     print(f"Reading OSM PBF: {args.input}",flush=True)
     handler.apply_file(str(args.input),locations=True,idx="flex_mem")
     stats = writer.finish()
+    details = verify(args.output)
+    manifest_path = args.output.with_suffix(args.output.suffix + ".json")
+    manifest = {
+        "product": "GPXMotoNAV UK offline road map",
+        "format": "GPMUKMAP",
+        "format_version": VERSION,
+        "generated_utc": datetime.now(timezone.utc).isoformat(),
+        "source": "https://download.geofabrik.de/europe/united-kingdom-latest.osm.pbf",
+        "source_extract": args.input.name,
+        "bounds": details["bounds"],
+        "grid": details["grid"],
+        "records": details["records"],
+        "cell_references": details["cell_references"],
+        "map_bytes": details["bytes"],
+        "record_bytes": RECORD.size,
+        "index_entry_bytes": INDEX_ENTRY.size,
+        "cell_size_degrees": CELL_MDEG / 1000.0,
+    }
+    manifest_path.write_text(json.dumps(manifest, indent=2) + "\\n", encoding="utf-8")
     print(f"Processed {handler.ways_seen:,} road ways",flush=True)
     print(stats,flush=True)
-    print(verify(args.output),flush=True)
+    print(f"Manifest: {manifest_path}",flush=True)
+    print(details,flush=True)
 
 if __name__ == "__main__":
     main()
