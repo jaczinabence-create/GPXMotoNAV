@@ -1,3 +1,4 @@
+# Refresh build trigger: latest Hybrid firmware verification.
 name: Build GPXMotoNAV S3 - HYBRID SD MAP UK
 
 on:
