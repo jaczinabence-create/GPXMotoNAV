@@ -70,11 +70,23 @@ class HybridSdRoadMap {
 
   bool query(int32_t latitudeE7, int32_t longitudeE7, float headingDeg) {
     if (!mapValid_ || !file_) return false;
+    const double lat = latitudeE7 / 10000000.0;
+    const double lon = longitudeE7 / 10000000.0;
+    if (hasLastQuery_) {
+      const double meanLat = (lat + lastLat_) * 0.5 * PI / 180.0;
+      const double dx = (lon - lastLon_) * 111320.0 * cos(meanLat);
+      const double dy = (lat - lastLat_) * 111320.0;
+      float headingDelta = fabsf(headingDeg - lastHeading_);
+      if (headingDelta > 180.0f) headingDelta = 360.0f - headingDelta;
+      if (sqrt(dx * dx + dy * dy) < 15.0 && headingDelta < 4.0f) return false;
+    }
+    hasLastQuery_ = true;
+    lastLat_ = lat;
+    lastLon_ = lon;
+    lastHeading_ = headingDeg;
     const uint8_t previousCount = roadCount_;
     Segment2 previousRoads[MAX_DRAW_ROADS];
     memcpy(previousRoads, roads_, sizeof(previousRoads));
-    const double lat = latitudeE7 / 10000000.0;
-    const double lon = longitudeE7 / 10000000.0;
     if (lon < header_.minLon || lon > header_.maxLon ||
         lat < header_.minLat || lat > header_.maxLat) {
       roadCount_ = 0;
@@ -224,4 +236,7 @@ class HybridSdRoadMap {
   Segment2 roads_[MAX_DRAW_ROADS] = {};
   float scores_[MAX_DRAW_ROADS] = {};
   uint8_t roadCount_ = 0;
+  bool hasLastQuery_ = false;
+  double lastLat_ = 0, lastLon_ = 0;
+  float lastHeading_ = 0;
 };
