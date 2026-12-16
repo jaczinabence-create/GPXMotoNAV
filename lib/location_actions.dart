@@ -8,22 +8,35 @@ extension _LocationActions on _MotoNavScreenState {
       Permission.bluetoothConnect,
     ].request();
 
+    Position? initialPosition;
     try {
-      Position pos = await Geolocator.getCurrentPosition();
-      if (pos.latitude.isFinite && pos.longitude.isFinite &&
-          pos.accuracy.isFinite && pos.accuracy <= 40) {
-        currentPos = LatLng(pos.latitude, pos.longitude);
-        _lastAcceptedGpsPosition = currentPos;
-        _lastAcceptedGpsTime = DateTime.now();
-        _lastAcceptedGpsSpeed = max(0.0, pos.speed);
-        _lastAcceptedGpsAccuracy = pos.accuracy;
-      }
-      setState(() {});
+      initialPosition = await Geolocator.getCurrentPosition();
+    } catch (_) {
+      try {
+        initialPosition = await Geolocator.getLastKnownPosition();
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    final hasInitialFix = initialPosition != null &&
+        initialPosition.latitude.isFinite &&
+        initialPosition.longitude.isFinite &&
+        initialPosition.accuracy.isFinite &&
+        initialPosition.accuracy <= 40;
+    if (hasInitialFix) {
+      final pos = initialPosition!;
+      currentPos = LatLng(pos.latitude, pos.longitude);
+      _lastAcceptedGpsPosition = currentPos;
+      _lastAcceptedGpsTime = DateTime.now();
+      _lastAcceptedGpsSpeed = max(0.0, pos.speed);
+      _lastAcceptedGpsAccuracy = pos.accuracy;
       mapController.move(currentPos, 15.0);
-      _refreshMapTheme();
       _fetchNearbyRoadsIfNeeded(currentPos);
       _fetchSpeedLimitIfNeeded(currentPos);
-    } catch (_) {}
+    } else {
+      debugPrint('GPXMotoNAV: waiting for a usable GPS fix; using UK overview centre');
+    }
+    _refreshMapTheme();
+    setState(() {});
 
     positionStream = Geolocator.getPositionStream(
       locationSettings: const LocationSettings(
