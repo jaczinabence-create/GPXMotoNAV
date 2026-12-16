@@ -43,8 +43,10 @@ extension _BluetoothActions on _MotoNavScreenState {
     isConnecting = true;
 
     setState(() => bleStatus = t('searching'));
-    await scanSubscription?.cancel();
-    await FlutterBluePlus.stopScan();
+    try {
+      await scanSubscription?.cancel();
+      await FlutterBluePlus.stopScan();
+    } catch (_) {}
 
     try {
       await FlutterBluePlus.startScan(timeout: const Duration(seconds: 8));
@@ -55,6 +57,7 @@ extension _BluetoothActions on _MotoNavScreenState {
       return;
     }
 
+    bool candidateConnectionStarted = false;
     scanSubscription = FlutterBluePlus.scanResults.listen((results) async {
       for (ScanResult r in results) {
         final devName = r.device.platformName;
@@ -68,7 +71,9 @@ extension _BluetoothActions on _MotoNavScreenState {
             advName == "MotoNav-ESP32" ||
             hasTargetService;
 
-        if (isTargetDevice && connectedDevice == null) {
+        if (isTargetDevice && connectedDevice == null &&
+            !candidateConnectionStarted) {
+          candidateConnectionStarted = true;
           await FlutterBluePlus.stopScan();
           await scanSubscription?.cancel();
 
@@ -92,6 +97,7 @@ extension _BluetoothActions on _MotoNavScreenState {
 
             List<BluetoothService> services =
                 await r.device.discoverServices();
+            if (!mounted) return;
             bool foundNavigationCharacteristic = false;
             for (var s in services) {
               if (s.uuid == serviceUuid) {
