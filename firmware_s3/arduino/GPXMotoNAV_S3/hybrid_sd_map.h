@@ -176,12 +176,19 @@ class HybridSdRoadMap {
     }
 
     roadCount_ = 0;
+    uint32_t previousRecordId = 0xFFFFFFFFUL;
     for (uint16_t i = 0; i < uniqueCount; ++i) {
       const uint32_t id = candidateIds_[i];
       const uint64_t recordPos = (uint64_t)header_.recordsOffset + (uint64_t)id * 20ULL;
-      if (recordPos + 20ULL > mapBytes_ || !file_.seek((uint32_t)recordPos)) continue;
+      if (recordPos + 20ULL > mapBytes_) continue;
+      // IDs are sorted and unique. Consecutive records can be streamed without
+      // another seek, reducing random-access overhead on the microSD card.
+      if (previousRecordId == 0xFFFFFFFFUL || id != previousRecordId + 1) {
+        if (!file_.seek((uint32_t)recordPos)) continue;
+      }
       uint8_t raw[20];
       if (file_.read(raw, sizeof(raw)) != sizeof(raw)) continue;
+      previousRecordId = id;
       const uint8_t roadClass = min((uint8_t)3, raw[0]);
       int32_t lat1 = readI32(raw + 4), lon1 = readI32(raw + 8);
       int32_t lat2 = readI32(raw + 12), lon2 = readI32(raw + 16);
