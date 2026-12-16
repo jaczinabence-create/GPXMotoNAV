@@ -58,9 +58,6 @@ public:
 PsramCanvas *framebuffer = new PsramCanvas(LCD_WIDTH, LCD_HEIGHT, display);
 Arduino_GFX *gfx = nullptr;
 bool framebufferActive = false;
-bool sdCardOnline = false;
-bool sdMapValid = false;
-uint64_t sdMapBytes = 0;
 uint16_t *navStaticLayer = nullptr;
 bool navStaticLayerReady = false;
 static constexpr size_t FRAMEBUFFER_BYTES =
@@ -85,6 +82,9 @@ Page currentPage = PAGE_NAV;
 
 struct Point2 { int16_t x, y; };
 struct Segment2 { int16_t x1, y1, x2, y2; uint8_t style = 0; };
+#include "hybrid_sd_map.h"
+HybridSdRoadMap sdRoadMap;
+uint32_t lastSdRoadQueryMs = 0;
 struct NavState {
   int distanceM = 0, turnType = 0, speedKmh = 0, speedLimitKmh = -1;
   float remainingKm = 0, heading = 0;
@@ -305,8 +305,14 @@ static void drawNavigation() {
   const int cx=233, cy=265;
   // Quiet Beeline-style road context: background streets stay thin and
   // subdued so the active route remains the unmistakable visual priority.
-  for (uint8_t i=0;i<nav.roadCount;i++) {
-    auto &s=nav.roads[i];
+  const Segment2 *backgroundRoads = nav.roads;
+  uint8_t backgroundRoadCount = nav.roadCount;
+  if (sdRoadMap.mapValid() && sdRoadMap.roadCount() > 0) {
+    backgroundRoads = sdRoadMap.roads();
+    backgroundRoadCount = sdRoadMap.roadCount();
+  }
+  for (uint8_t i=0;i<backgroundRoadCount;i++) {
+    const auto &s=backgroundRoads[i];
     const uint16_t roadColor = s.style >= 3 ? 0x6B4D :
                                s.style == 2 ? 0x4A69 :
                                s.style == 1 ? 0x3186 : 0x2104;
@@ -391,9 +397,9 @@ static void drawTelemetry() {
   centered("DEGREES",285,1,MUTED);
   gfx->setTextColor(motion.online?GREEN:RED); gfx->setTextSize(1);
   centered(motion.online?(calibrationValid?"CALIBRATED":"NOT CALIBRATED"):"IMU NOT DETECTED",345,1,motion.online?GREEN:RED);
-  const char *mapStatus = !sdCardOnline ? "SD CARD NOT MOUNTED" :
-      (sdMapValid ? "UK MAP HEADER OK" : "UK MAP NOT FOUND / INVALID");
-  centered(mapStatus,390,1,sdMapValid?GREEN:(sdCardOnline?RED:MUTED));
+  const char *mapStatus = !sdRoadMap.cardOnline() ? "SD CARD NOT MOUNTED" :
+      (sdRoadMap.mapValid() ? "UK OFFLINE MAP READY" : "UK MAP NOT FOUND / INVALID");
+  centered(mapStatus,390,1,sdRoadMap.mapValid()?GREEN:(sdRoadMap.cardOnline()?RED:MUTED));
  }
 static void drawCalibration() {
   gfx->fillScreen(BLACK);
@@ -784,39 +790,6 @@ static void handleTouch() {
   if(py>405) { if(px<166)setPage(PAGE_NAV); else if(px<300)setPage(PAGE_TELEMETRY); else setPage(PAGE_CALIBRATION); }
 }
 
-static void initHybridStorage() {
-  // Waveshare TF slot: native SDMMC 1-bit mode, CMD=GPIO1, CLK=GPIO2, D0=GPIO3.
-  // Never format a card automatically and never make SD availability a boot
-  // requirement: the existing phone-provided road layer remains the fallback.
-  if (!SD_MMC.setPins(SDMMC_CLK, SDMMC_CMD, SDMMC_DATA)) {
-    Serial.println("SDMMC pin setup failed; keeping phone map fallback");
-    return;
-  }
-  if (!SD_MMC.begin("/sdcard", true, false, SDMMC_FREQ_DEFAULT, 5)) {
-    Serial.println("microSD not mounted; keeping phone map fallback");
-    return;
-  }
-  sdCardOnline = true;
-  const uint8_t cardType = SD_MMC.cardType();
-  File mapFile = SD_MMC.open("/GPXMotoNAV-UK.gpm", FILE_READ);
-  if (!mapFile) {
-    Serial.println("microSD mounted, UK map file missing; keeping phone map fallback");
-    return;
-  }
-  sdMapBytes = mapFile.size();
-  uint8_t header[12] = {0};
-  const size_t bytesRead = mapFile.read(header, sizeof(header));
-  mapFile.close();
-  const bool magicOk = bytesRead == sizeof(header) &&
-      memcmp(header, "GPMUKMAP", 8) == 0;
-  const uint16_t version = (uint16_t)header[8] | ((uint16_t)header[9] << 8);
-  const uint16_t headerSize = (uint16_t)header[10] | ((uint16_t)header[11] << 8);
-  sdMapValid = magicOk && version == 1 && headerSize == 64 && sdMapBytes >= 64;
-  Serial.printf("microSD mounted (type=%u, size=%llu bytes), UK map %s\\n",
-                cardType, (unsigned long long)sdMapBytes,
-                sdMapValid ? "header valid" : "invalid/unsupported");
-}
-
 static void initBluetooth() {
   BLEDevice::init(DEVICE_NAME); BLEDevice::setMTU(512); BLEServer *server=BLEDevice::createServer(); server->setCallbacks(new ServerCallbacks());
   BLEService *service=server->createService(SERVICE_UUID);
@@ -854,13 +827,21 @@ void setup() {
   prefs.begin("motonav",true); calibrationValid=prefs.getBool("calok",false);
   if(calibrationValid) { referenceAx=prefs.getFloat("gax",0); referenceAy=prefs.getFloat("gay",0); referenceAz=prefs.getFloat("gaz",1); gyroBiasZ=prefs.getFloat("gbz",0); }
   prefs.end();
-  initHybridStorage();
+  sdRoadMap.begin(SDMMC_CLK, SDMMC_CMD, SDMMC_DATA);
   initBluetooth(); Serial.println("BLE advertising as GPXMotoNAV-ESP32"); delay(250);
   playBootAnimation();
   renderPage();
 }
 void loop() {
   updateImu(); notifyImu(); processPacket(); handleTouch();
+  if (sdRoadMap.mapValid() && navTarget.received &&
+      millis() - lastSdRoadQueryMs >= 500) {
+    lastSdRoadQueryMs = millis();
+    if (sdRoadMap.query(navTarget.latitudeE7, navTarget.longitudeE7,
+                        navTarget.heading) && currentPage == PAGE_NAV) {
+      renderPage();
+    }
+  }
   if (otaServerStarted) otaServer.handleClient();
   if (otaRestartPending && millis() - otaRestartAtMs > 1500) ESP.restart();
   if (currentPage == PAGE_NAV) {
