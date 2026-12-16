@@ -70,12 +70,15 @@ class HybridSdRoadMap {
 
   bool query(int32_t latitudeE7, int32_t longitudeE7, float headingDeg) {
     if (!mapValid_ || !file_) return false;
+    const uint8_t previousCount = roadCount_;
+    Segment2 previousRoads[MAX_DRAW_ROADS];
+    memcpy(previousRoads, roads_, sizeof(previousRoads));
     const double lat = latitudeE7 / 10000000.0;
     const double lon = longitudeE7 / 10000000.0;
     if (lon < header_.minLon || lon > header_.maxLon ||
         lat < header_.minLat || lat > header_.maxLat) {
       roadCount_ = 0;
-      return true;
+      return previousCount != 0;
     }
 
     const double cellSize = header_.cellMdeg / 1000.0;
@@ -116,7 +119,7 @@ class HybridSdRoadMap {
 
     if (candidateCount == 0) {
       roadCount_ = 0;
-      return true;
+      return previousCount != 0;
     }
     std::sort(candidateIds_, candidateIds_ + candidateCount);
     uint16_t uniqueCount = 0;
@@ -175,7 +178,14 @@ class HybridSdRoadMap {
       scores_[slot] = score;
       roads_[slot] = {(int16_t)x1, (int16_t)y1, (int16_t)x2, (int16_t)y2, roadClass};
     }
-    return true;
+    if (previousCount != roadCount_) return true;
+    for (uint8_t i = 0; i < roadCount_; ++i) {
+      const Segment2 &a = previousRoads[i];
+      const Segment2 &b = roads_[i];
+      if (a.x1 != b.x1 || a.y1 != b.y1 || a.x2 != b.x2 ||
+          a.y2 != b.y2 || a.style != b.style) return true;
+    }
+    return false;
   }
 
  private:
