@@ -46,8 +46,12 @@ class HybridSdRoadMap {
     const uint64_t expectedSize =
         (uint64_t)header_.recordsOffset +
         (uint64_t)header_.recordCount * 20ULL;
-    if (header_.cellMdeg == 0 || header_.cols == 0 || header_.rows == 0 ||
-        cellCount > 2000000ULL || header_.refsOffset != expectedRefs ||
+    if (header_.cellMdeg != 10 || header_.cols == 0 || header_.rows == 0 ||
+        !isfinite(header_.minLon) || !isfinite(header_.maxLon) ||
+        !isfinite(header_.minLat) || !isfinite(header_.maxLat) ||
+        header_.minLon >= header_.maxLon || header_.minLat >= header_.maxLat ||
+        cellCount > 2000000ULL || mapBytes_ > 0xFFFFFFFFULL ||
+        header_.refsOffset != expectedRefs ||
         header_.recordsOffset != expectedRecords ||
         expectedSize != mapBytes_) {
       candidate.close();
@@ -110,7 +114,8 @@ class HybridSdRoadMap {
         if (!file_.seek(indexPos) || file_.read(entry, sizeof(entry)) != sizeof(entry)) continue;
         const uint32_t refStart = readU32(entry);
         const uint32_t refTotal = readU32(entry + 4);
-        if (refStart >= header_.refCount || refTotal == 0) continue;
+        if (refStart >= header_.refCount || refTotal == 0 ||
+            refTotal > header_.refCount - refStart) continue;
         const uint32_t take = min((uint32_t)MAX_REFS_PER_CELL, refTotal);
         for (uint32_t i = 0; i < take; ++i) {
           const uint32_t sample = take == refTotal ? i :
@@ -151,6 +156,10 @@ class HybridSdRoadMap {
       const uint8_t roadClass = min((uint8_t)3, raw[0]);
       int32_t lat1 = readI32(raw + 4), lon1 = readI32(raw + 8);
       int32_t lat2 = readI32(raw + 12), lon2 = readI32(raw + 16);
+      if (lat1 < header_.minLat * 1e7 || lat1 > header_.maxLat * 1e7 ||
+          lat2 < header_.minLat * 1e7 || lat2 > header_.maxLat * 1e7 ||
+          lon1 < header_.minLon * 1e7 || lon1 > header_.maxLon * 1e7 ||
+          lon2 < header_.minLon * 1e7 || lon2 > header_.maxLon * 1e7) continue;
 
       const double metersPerLat = 111320.0;
       const double metersPerLon = 111320.0 * cos(lat * PI / 180.0);
