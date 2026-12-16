@@ -18,7 +18,7 @@ concurrency:
 jobs:
   build-uk-map:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 240
     steps:
       - name: Checkout HYBRID branch
         uses: actions/checkout@v4
@@ -35,7 +35,7 @@ jobs:
       - name: Download latest Geofabrik UK extract
         if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[build-uk-map]')
         run: |
-          curl --fail --location --retry 6 --retry-all-errors --retry-delay 10 --connect-timeout 30 --max-time 1800 \
+          curl --fail --location --continue-at - --retry 6 --retry-all-errors --retry-delay 10 --connect-timeout 30 --max-time 7200 \
             https://download.geofabrik.de/europe/united-kingdom-latest.osm.pbf \
             --output united-kingdom-latest.osm.pbf
       - name: Convert PBF to indexed road map
