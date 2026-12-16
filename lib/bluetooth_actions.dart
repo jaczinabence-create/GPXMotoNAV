@@ -46,7 +46,14 @@ extension _BluetoothActions on _MotoNavScreenState {
     await scanSubscription?.cancel();
     await FlutterBluePlus.stopScan();
 
-    await FlutterBluePlus.startScan(timeout: const Duration(seconds: 8));
+    try {
+      await FlutterBluePlus.startScan(timeout: const Duration(seconds: 8));
+    } catch (error) {
+      isConnecting = false;
+      if (mounted) setState(() => bleStatus = t('not_found'));
+      _scheduleBleReconnect();
+      return;
+    }
 
     scanSubscription = FlutterBluePlus.scanResults.listen((results) async {
       for (ScanResult r in results) {
@@ -85,10 +92,12 @@ extension _BluetoothActions on _MotoNavScreenState {
 
             List<BluetoothService> services =
                 await r.device.discoverServices();
+            bool foundNavigationCharacteristic = false;
             for (var s in services) {
               if (s.uuid == serviceUuid) {
                 for (var c in s.characteristics) {
                   if (c.uuid == charUuid) {
+                    foundNavigationCharacteristic = true;
                     navCharacteristic = c;
                     bleReconnectAttempt = 0;
                     bleReconnectTimer?.cancel();
@@ -107,7 +116,11 @@ extension _BluetoothActions on _MotoNavScreenState {
                 }
               }
             }
+            if (!foundNavigationCharacteristic) {
+              throw Exception('GPXMotoNAV BLE service/characteristic not found');
+            }
           } catch (_) {
+            try { await r.device.disconnect(); } catch (_) {}
             connectedDevice = null;
             navCharacteristic = null;
             await connectionSubscription?.cancel();
