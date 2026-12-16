@@ -72,7 +72,8 @@ class HybridSdRoadMap {
   uint8_t roadCount() const { return roadCount_; }
   const Segment2 *roads() const { return roads_; }
 
-  bool query(int32_t latitudeE7, int32_t longitudeE7, float headingDeg) {
+  bool query(int32_t latitudeE7, int32_t longitudeE7, float headingDeg,
+             const Point2 *routePoints, uint8_t routeCount) {
     if (!mapValid_ || !file_) return false;
     const double lat = latitudeE7 / 10000000.0;
     const double lon = longitudeE7 / 10000000.0;
@@ -82,12 +83,25 @@ class HybridSdRoadMap {
       const double dy = (lat - lastLat_) * 111320.0;
       float headingDelta = fabsf(headingDeg - lastHeading_);
       if (headingDelta > 180.0f) headingDelta = 360.0f - headingDelta;
-      if (sqrt(dx * dx + dy * dy) < 15.0 && headingDelta < 4.0f) return false;
+      bool routeChanged = routeCount != lastRouteCount_;
+      if (!routeChanged) {
+        for (uint8_t i = 0; i < routeCount; ++i) {
+          if (routePoints[i].x != lastRoute_[i].x ||
+              routePoints[i].y != lastRoute_[i].y) {
+            routeChanged = true;
+            break;
+          }
+        }
+      }
+      if (!routeChanged && sqrt(dx * dx + dy * dy) < 15.0 &&
+          headingDelta < 4.0f) return false;
     }
     hasLastQuery_ = true;
     lastLat_ = lat;
     lastLon_ = lon;
     lastHeading_ = headingDeg;
+    lastRouteCount_ = min((uint8_t)10, routeCount);
+    for (uint8_t i = 0; i < lastRouteCount_; ++i) lastRoute_[i] = routePoints[i];
     const uint8_t previousCount = roadCount_;
     Segment2 previousRoads[MAX_DRAW_ROADS];
     memcpy(previousRoads, roads_, sizeof(previousRoads));
@@ -180,6 +194,29 @@ class HybridSdRoadMap {
       const double midY = (dy1 + dy2) * 0.5;
       const double distance = sqrt(midX * midX + midY * midY);
       if (distance > 285.0) continue;
+
+      // Beeline-style route context: retain only nearby roads that cross,
+      // meet, or run close to the active route instead of drawing every street.
+      float routeDistance = 10000.0f;
+      if (routeCount >= 2) {
+        for (uint8_t r = 1; r < routeCount; ++r) {
+          const float d = segmentDistance(
+              (float)x1, (float)y1, (float)x2, (float)y2,
+              (float)routePoints[r - 1].x, (float)routePoints[r - 1].y,
+              (float)routePoints[r].x, (float)routePoints[r].y);
+          if (d < routeDistance) routeDistance = d;
+          if (routeDistance <= 1.0f) break;
+        }
+      } else if (routeCount == 1) {
+        routeDistance = min(
+            pointSegmentDistance((float)routePoints[0].x, (float)routePoints[0].y,
+                                 (float)x1, (float)y1, (float)x2, (float)y2),
+            10000.0f);
+      } else {
+        routeDistance = 0.0f;
+      }
+      if (routeDistance > 55.0f) continue;
+
       if (max(x1, x2) < -205 || min(x1, x2) > 205 ||
           max(y1, y2) < -210 || min(y1, y2) > 160) continue;
       x1 = constrain(x1, -205, 205); x2 = constrain(x2, -205, 205);
@@ -235,6 +272,34 @@ class HybridSdRoadMap {
   static int32_t readI32(const uint8_t *p) {
     return (int32_t)readU32(p);
   }
+  static float pointSegmentDistance(float px, float py, float ax, float ay,
+                                    float bx, float by) {
+    const float vx = bx - ax, vy = by - ay;
+    const float length2 = vx * vx + vy * vy;
+    const float t = length2 <= 0.001f ? 0.0f :
+        constrain(((px - ax) * vx + (py - ay) * vy) / length2, 0.0f, 1.0f);
+    const float dx = px - (ax + t * vx);
+    const float dy = py - (ay + t * vy);
+    return sqrtf(dx * dx + dy * dy);
+  }
+  static float segmentDistance(float ax, float ay, float bx, float by,
+                               float cx, float cy, float dx, float dy) {
+    const float abx = bx - ax, aby = by - ay;
+    const float cdx = dx - cx, cdy = dy - cy;
+    const float cross1 = abx * (cy - ay) - aby * (cx - ax);
+    const float cross2 = abx * (dy - ay) - aby * (dx - ax);
+    const float cross3 = cdx * (ay - cy) - cdy * (ax - cx);
+    const float cross4 = cdx * (by - cy) - cdy * (bx - cx);
+    if (((cross1 <= 0 && cross2 >= 0) || (cross1 >= 0 && cross2 <= 0)) &&
+        ((cross3 <= 0 && cross4 >= 0) || (cross3 >= 0 && cross4 <= 0))) {
+      return 0.0f;
+    }
+    return min(
+        min(pointSegmentDistance(ax, ay, cx, cy, dx, dy),
+            pointSegmentDistance(bx, by, cx, cy, dx, dy)),
+        min(pointSegmentDistance(cx, cy, ax, ay, bx, by),
+            pointSegmentDistance(dx, dy, ax, ay, bx, by)));
+  }
 
   File file_;
   Header header_{};
@@ -248,4 +313,6 @@ class HybridSdRoadMap {
   bool hasLastQuery_ = false;
   double lastLat_ = 0, lastLon_ = 0;
   float lastHeading_ = 0;
+  Point2 lastRoute_[10] = {};
+  uint8_t lastRouteCount_ = 0;
 };
