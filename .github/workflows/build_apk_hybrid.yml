@@ -182,8 +182,20 @@ jobs:
           print("Verified file_picker Android module compileSdk 36")
           PY
 
-      - name: Build Android APK
-        run: flutter build apk --release
+      - name: Build Android APK (retry transient Maven rate limits)
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            echo "Android release build attempt $attempt/3"
+            if flutter build apk --release; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Build failed; waiting 30 seconds before retry"
+              sleep 30
+            fi
+          done
+          exit 1
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
