@@ -12,6 +12,7 @@
 #include <WiFi.h>
 #include <WebServer.h>
 #include <Update.h>
+#include <SD_MMC.h>
 #include "Arduino_GFX_Library.h"
 #include "pin_config.h"
 #include "SensorQMI8658.hpp"
@@ -57,6 +58,9 @@ public:
 PsramCanvas *framebuffer = new PsramCanvas(LCD_WIDTH, LCD_HEIGHT, display);
 Arduino_GFX *gfx = nullptr;
 bool framebufferActive = false;
+bool sdCardOnline = false;
+bool sdMapValid = false;
+uint64_t sdMapBytes = 0;
 uint16_t *navStaticLayer = nullptr;
 bool navStaticLayerReady = false;
 static constexpr size_t FRAMEBUFFER_BYTES =
@@ -387,6 +391,9 @@ static void drawTelemetry() {
   centered("DEGREES",285,1,MUTED);
   gfx->setTextColor(motion.online?GREEN:RED); gfx->setTextSize(1);
   centered(motion.online?(calibrationValid?"CALIBRATED":"NOT CALIBRATED"):"IMU NOT DETECTED",345,1,motion.online?GREEN:RED);
+  const char *mapStatus = !sdCardOnline ? "SD CARD NOT MOUNTED" :
+      (sdMapValid ? "UK MAP HEADER OK" : "UK MAP NOT FOUND / INVALID");
+  centered(mapStatus,390,1,sdMapValid?GREEN:(sdCardOnline?RED:MUTED));
  }
 static void drawCalibration() {
   gfx->fillScreen(BLACK);
@@ -776,6 +783,40 @@ static void handleTouch() {
   if(currentPage==PAGE_CALIBRATION && py>160 && py<330 && !calibrationRunning) { startCalibration(); return; }
   if(py>405) { if(px<166)setPage(PAGE_NAV); else if(px<300)setPage(PAGE_TELEMETRY); else setPage(PAGE_CALIBRATION); }
 }
+
+static void initHybridStorage() {
+  // Waveshare TF slot: native SDMMC 1-bit mode, CMD=GPIO1, CLK=GPIO2, D0=GPIO3.
+  // Never format a card automatically and never make SD availability a boot
+  // requirement: the existing phone-provided road layer remains the fallback.
+  if (!SD_MMC.setPins(SDMMC_CLK, SDMMC_CMD, SDMMC_DATA)) {
+    Serial.println("SDMMC pin setup failed; keeping phone map fallback");
+    return;
+  }
+  if (!SD_MMC.begin("/sdcard", true, false, SDMMC_FREQ_DEFAULT, 5)) {
+    Serial.println("microSD not mounted; keeping phone map fallback");
+    return;
+  }
+  sdCardOnline = true;
+  const uint8_t cardType = SD_MMC.cardType();
+  File mapFile = SD_MMC.open("/GPXMotoNAV-UK.gpm", FILE_READ);
+  if (!mapFile) {
+    Serial.println("microSD mounted, UK map file missing; keeping phone map fallback");
+    return;
+  }
+  sdMapBytes = mapFile.size();
+  uint8_t header[12] = {0};
+  const size_t bytesRead = mapFile.read(header, sizeof(header));
+  mapFile.close();
+  const bool magicOk = bytesRead == sizeof(header) &&
+      memcmp(header, "GPMUKMAP", 8) == 0;
+  const uint16_t version = (uint16_t)header[8] | ((uint16_t)header[9] << 8);
+  const uint16_t headerSize = (uint16_t)header[10] | ((uint16_t)header[11] << 8);
+  sdMapValid = magicOk && version == 1 && headerSize == 64 && sdMapBytes >= 64;
+  Serial.printf("microSD mounted (type=%u, size=%llu bytes), UK map %s\\n",
+                cardType, (unsigned long long)sdMapBytes,
+                sdMapValid ? "header valid" : "invalid/unsupported");
+}
+
 static void initBluetooth() {
   BLEDevice::init(DEVICE_NAME); BLEDevice::setMTU(512); BLEServer *server=BLEDevice::createServer(); server->setCallbacks(new ServerCallbacks());
   BLEService *service=server->createService(SERVICE_UUID);
@@ -813,6 +854,7 @@ void setup() {
   prefs.begin("motonav",true); calibrationValid=prefs.getBool("calok",false);
   if(calibrationValid) { referenceAx=prefs.getFloat("gax",0); referenceAy=prefs.getFloat("gay",0); referenceAz=prefs.getFloat("gaz",1); gyroBiasZ=prefs.getFloat("gbz",0); }
   prefs.end();
+  initHybridStorage();
   initBluetooth(); Serial.println("BLE advertising as GPXMotoNAV-ESP32"); delay(250);
   playBootAnimation();
   renderPage();
