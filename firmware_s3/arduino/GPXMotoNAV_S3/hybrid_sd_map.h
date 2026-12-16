@@ -1,0 +1,217 @@
+#pragma once
+
+#include <SD_MMC.h>
+#include <algorithm>
+#include <math.h>
+#include <stdint.h>
+#include <string.h>
+
+// This header is included after Segment2 has been declared in the sketch.
+class HybridSdRoadMap {
+ public:
+  bool begin(int clkPin, int cmdPin, int dataPin) {
+    if (!SD_MMC.setPins(clkPin, cmdPin, dataPin)) {
+      Serial.println("SDMMC pin setup failed; phone map fallback active");
+      return false;
+    }
+    if (!SD_MMC.begin("/sdcard", true, false, SDMMC_FREQ_DEFAULT, 5)) {
+      Serial.println("microSD not mounted; phone map fallback active");
+      return false;
+    }
+    cardOnline_ = true;
+    File candidate = SD_MMC.open("/GPXMotoNAV-UK.gpm", FILE_READ);
+    if (!candidate) {
+      Serial.println("UK map file missing; phone map fallback active");
+      return false;
+    }
+    mapBytes_ = candidate.size();
+    uint8_t raw[64] = {0};
+    if (candidate.read(raw, sizeof(raw)) != sizeof(raw)) {
+      candidate.close();
+      Serial.println("UK map header truncated");
+      return false;
+    }
+    if (memcmp(raw, "GPMUKMAP", 8) != 0 ||
+        readU16(raw + 8) != 1 || readU16(raw + 10) != 64) {
+      candidate.close();
+      Serial.println("UK map magic/version/header invalid");
+      return false;
+    }
+
+    memcpy(&header_, raw, sizeof(header_));
+    const uint64_t cellCount = (uint64_t)header_.cols * header_.rows;
+    const uint64_t expectedRefs = 64ULL + cellCount * 8ULL;
+    const uint64_t expectedRecords =
+        (uint64_t)header_.refsOffset + (uint64_t)header_.refCount * 4ULL;
+    const uint64_t expectedSize =
+        (uint64_t)header_.recordsOffset +
+        (uint64_t)header_.recordCount * 20ULL;
+    if (header_.cellMdeg == 0 || header_.cols == 0 || header_.rows == 0 ||
+        cellCount > 2000000ULL || header_.refsOffset != expectedRefs ||
+        header_.recordsOffset != expectedRecords ||
+        expectedSize != mapBytes_) {
+      candidate.close();
+      Serial.println("UK map offsets or file size invalid");
+      return false;
+    }
+    file_ = candidate;
+    mapValid_ = true;
+    Serial.printf("UK SD map ready: %llu bytes, grid %ux%u, %lu road records\n",
+                  (unsigned long long)mapBytes_, header_.cols, header_.rows,
+                  (unsigned long)header_.recordCount);
+    return true;
+  }
+
+  bool cardOnline() const { return cardOnline_; }
+  bool mapValid() const { return mapValid_; }
+  uint64_t mapBytes() const { return mapBytes_; }
+  uint8_t roadCount() const { return roadCount_; }
+  const Segment2 *roads() const { return roads_; }
+
+  bool query(int32_t latitudeE7, int32_t longitudeE7, float headingDeg) {
+    if (!mapValid_ || !file_) return false;
+    const double lat = latitudeE7 / 10000000.0;
+    const double lon = longitudeE7 / 10000000.0;
+    if (lon < header_.minLon || lon > header_.maxLon ||
+        lat < header_.minLat || lat > header_.maxLat) {
+      roadCount_ = 0;
+      return true;
+    }
+
+    const double cellSize = header_.cellMdeg / 1000.0;
+    const int centerX = (int)((lon - header_.minLon) / cellSize);
+    const int centerY = (int)((lat - header_.minLat) / cellSize);
+    uint16_t candidateCount = 0;
+
+    // A 3x3 neighbourhood of 0.01-degree cells covers the display area with
+    // room for GPS drift. Per-cell sampling bounds SD work in dense cities.
+    for (int dy = -1; dy <= 1; ++dy) {
+      for (int dx = -1; dx <= 1; ++dx) {
+        const int x = centerX + dx, y = centerY + dy;
+        if (x < 0 || y < 0 || x >= header_.cols || y >= header_.rows) continue;
+        const uint32_t cellId = (uint32_t)y * header_.cols + (uint32_t)x;
+        const uint32_t indexPos = 64U + cellId * 8U;
+        uint8_t entry[8];
+        if (!file_.seek(indexPos) || file_.read(entry, sizeof(entry)) != sizeof(entry)) continue;
+        const uint32_t refStart = readU32(entry);
+        const uint32_t refTotal = readU32(entry + 4);
+        if (refStart >= header_.refCount || refTotal == 0) continue;
+        const uint32_t take = min((uint32_t)MAX_REFS_PER_CELL, refTotal);
+        for (uint32_t i = 0; i < take; ++i) {
+          const uint32_t sample = take == refTotal ? i :
+              (uint32_t)(((uint64_t)i * refTotal) / take);
+          const uint64_t refPos = (uint64_t)header_.refsOffset +
+              (uint64_t)(refStart + sample) * 4ULL;
+          if (refPos + 4ULL > header_.recordsOffset) break;
+          uint8_t rawId[4];
+          if (!file_.seek((uint32_t)refPos) ||
+              file_.read(rawId, sizeof(rawId)) != sizeof(rawId)) break;
+          const uint32_t id = readU32(rawId);
+          if (id < header_.recordCount && candidateCount < MAX_CANDIDATE_IDS) {
+            candidateIds_[candidateCount++] = id;
+          }
+        }
+      }
+    }
+
+    if (candidateCount == 0) {
+      roadCount_ = 0;
+      return true;
+    }
+    std::sort(candidateIds_, candidateIds_ + candidateCount);
+    uint16_t uniqueCount = 0;
+    for (uint16_t i = 0; i < candidateCount; ++i) {
+      if (uniqueCount == 0 || candidateIds_[i] != candidateIds_[uniqueCount - 1]) {
+        candidateIds_[uniqueCount++] = candidateIds_[i];
+      }
+    }
+
+    roadCount_ = 0;
+    for (uint16_t i = 0; i < uniqueCount; ++i) {
+      const uint32_t id = candidateIds_[i];
+      const uint64_t recordPos = (uint64_t)header_.recordsOffset + (uint64_t)id * 20ULL;
+      if (recordPos + 20ULL > mapBytes_ || !file_.seek((uint32_t)recordPos)) continue;
+      uint8_t raw[20];
+      if (file_.read(raw, sizeof(raw)) != sizeof(raw)) continue;
+      const uint8_t roadClass = min((uint8_t)3, raw[0]);
+      int32_t lat1 = readI32(raw + 4), lon1 = readI32(raw + 8);
+      int32_t lat2 = readI32(raw + 12), lon2 = readI32(raw + 16);
+
+      const double metersPerLat = 111320.0;
+      const double metersPerLon = 111320.0 * cos(lat * PI / 180.0);
+      const double dx1 = (lon1 / 1e7 - lon) * metersPerLon;
+      const double dy1 = (lat1 / 1e7 - lat) * metersPerLat;
+      const double dx2 = (lon2 / 1e7 - lon) * metersPerLon;
+      const double dy2 = (lat2 / 1e7 - lat) * metersPerLat;
+      const double heading = headingDeg * PI / 180.0;
+      const double cosH = cos(heading), sinH = sin(heading);
+      const double scale = 175.0 / 210.0;
+      const double right1 = dx1 * cosH - dy1 * sinH;
+      const double forward1 = dx1 * sinH + dy1 * cosH;
+      const double right2 = dx2 * cosH - dy2 * sinH;
+      const double forward2 = dx2 * sinH + dy2 * cosH;
+      int x1 = lround(right1 * scale), y1 = lround(-forward1 * scale);
+      int x2 = lround(right2 * scale), y2 = lround(-forward2 * scale);
+      const double midX = (dx1 + dx2) * 0.5;
+      const double midY = (dy1 + dy2) * 0.5;
+      const double distance = sqrt(midX * midX + midY * midY);
+      if (distance > 285.0) continue;
+      if (max(x1, x2) < -205 || min(x1, x2) > 205 ||
+          max(y1, y2) < -210 || min(y1, y2) > 160) continue;
+      x1 = constrain(x1, -205, 205); x2 = constrain(x2, -205, 205);
+      y1 = constrain(y1, -210, 160); y2 = constrain(y2, -210, 160);
+
+      const float score = (float)distance - roadClass * 22.0f;
+      uint8_t slot = roadCount_;
+      if (roadCount_ >= MAX_DRAW_ROADS) {
+        slot = 0;
+        for (uint8_t j = 1; j < MAX_DRAW_ROADS; ++j) {
+          if (scores_[j] > scores_[slot]) slot = j;
+        }
+        if (score >= scores_[slot]) continue;
+      } else {
+        ++roadCount_;
+      }
+      scores_[slot] = score;
+      roads_[slot] = {(int16_t)x1, (int16_t)y1, (int16_t)x2, (int16_t)y2, roadClass};
+    }
+    return true;
+  }
+
+ private:
+  static constexpr uint32_t MAX_REFS_PER_CELL = 512;
+  static constexpr uint32_t MAX_CANDIDATE_IDS = 9 * MAX_REFS_PER_CELL;
+  static constexpr uint8_t MAX_DRAW_ROADS = 48;
+
+  struct __attribute__((packed)) Header {
+    char magic[8];
+    uint16_t version, headerSize;
+    float minLon, maxLon, minLat, maxLat;
+    uint16_t cellMdeg, cols, rows;
+    uint32_t recordCount, refCount, refsOffset, recordsOffset;
+    uint8_t reserved[14];
+  };
+
+  static_assert(sizeof(Header) == 64, "UK map header must be 64 bytes");
+
+  static uint16_t readU16(const uint8_t *p) {
+    return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
+  }
+  static uint32_t readU32(const uint8_t *p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+           ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+  }
+  static int32_t readI32(const uint8_t *p) {
+    return (int32_t)readU32(p);
+  }
+
+  File file_;
+  Header header_{};
+  bool cardOnline_ = false;
+  bool mapValid_ = false;
+  uint64_t mapBytes_ = 0;
+  uint32_t candidateIds_[MAX_CANDIDATE_IDS] = {};
+  Segment2 roads_[MAX_DRAW_ROADS] = {};
+  float scores_[MAX_DRAW_ROADS] = {};
+  uint8_t roadCount_ = 0;
+};
