@@ -43,6 +43,8 @@ indexed format suitable for random reads from FAT32 microSD.
 
 ## Data format requirements
 
+The converter writes a version-1 `GPMUKMAP` binary file plus a JSON manifest. The binary uses little-endian fields, a 64-byte header, a 0.01-degree geographic grid, 8-byte cell-index entries, 32-bit record references, and 20-byte road-segment records. The manifest records source URL, generation time, bounds, grid, counts, and byte sizes. The ESP32 protocol is independently versioned; Android navigation frame v2 adds signed E7 latitude/longitude while firmware continues accepting frame v1.
+
 The final on-card format must provide:
 
 - A versioned manifest with source date, geographic bounds, format version,
