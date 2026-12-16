@@ -164,7 +164,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
   DateTime? previousGpsSampleAt;
   int selectedTab = 0;
   late String bleStatus;
-  LatLng currentPos = const LatLng(47.4979, 19.0402);
+  LatLng currentPos = const LatLng(54.0, -2.5);
   DateTime? _lastAcceptedGpsTime;
   LatLng? _lastAcceptedGpsPosition;
   double _lastAcceptedGpsSpeed = 0;
