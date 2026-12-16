@@ -131,18 +131,33 @@ class HybridSdRoadMap {
         if (refStart >= header_.refCount || refTotal == 0 ||
             refTotal > header_.refCount - refStart) continue;
         const uint32_t take = min((uint32_t)MAX_REFS_PER_CELL, refTotal);
-        for (uint32_t i = 0; i < take; ++i) {
-          const uint32_t sample = take == refTotal ? i :
-              (uint32_t)(((uint64_t)i * refTotal) / take);
-          const uint64_t refPos = (uint64_t)header_.refsOffset +
-              (uint64_t)(refStart + sample) * 4ULL;
-          if (refPos + 4ULL > header_.recordsOffset) break;
-          uint8_t rawId[4];
-          if (!file_.seek((uint32_t)refPos) ||
-              file_.read(rawId, sizeof(rawId)) != sizeof(rawId)) break;
-          const uint32_t id = readU32(rawId);
-          if (id < header_.recordCount && candidateCount < MAX_CANDIDATE_IDS) {
-            candidateIds_[candidateCount++] = id;
+        const uint64_t refsBase = (uint64_t)header_.refsOffset +
+            (uint64_t)refStart * 4ULL;
+        if (take == refTotal) {
+          // Dense sequential case: one seek per cell, then stream the IDs.
+          if (!file_.seek((uint32_t)refsBase)) continue;
+          for (uint32_t i = 0; i < take; ++i) {
+            uint8_t rawId[4];
+            if (file_.read(rawId, sizeof(rawId)) != sizeof(rawId)) break;
+            const uint32_t id = readU32(rawId);
+            if (id < header_.recordCount && candidateCount < MAX_CANDIDATE_IDS) {
+              candidateIds_[candidateCount++] = id;
+            }
+          }
+        } else {
+          // Large cells are sampled evenly so one busy town cannot consume
+          // the entire bounded candidate buffer.
+          for (uint32_t i = 0; i < take; ++i) {
+            const uint32_t sample = (uint32_t)(((uint64_t)i * refTotal) / take);
+            const uint64_t refPos = refsBase + (uint64_t)sample * 4ULL;
+            if (refPos + 4ULL > header_.recordsOffset) break;
+            uint8_t rawId[4];
+            if (!file_.seek((uint32_t)refPos) ||
+                file_.read(rawId, sizeof(rawId)) != sizeof(rawId)) break;
+            const uint32_t id = readU32(rawId);
+            if (id < header_.recordCount && candidateCount < MAX_CANDIDATE_IDS) {
+              candidateIds_[candidateCount++] = id;
+            }
           }
         }
       }
