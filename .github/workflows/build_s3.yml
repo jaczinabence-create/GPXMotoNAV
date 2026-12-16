@@ -2,6 +2,8 @@ name: Build GPXMotoNAV S3 firmware
 
 on:
   push:
+    branches-ignore:
+      - feature/hybrid-sdmap-uk
     paths:
       - 'firmware_s3/**'
       - '.github/workflows/build_s3.yml'
