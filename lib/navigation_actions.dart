@@ -154,6 +154,8 @@ extension _NavigationActions on _MotoNavScreenState {
       headingDeg: displayHeading,
       routePoints: pts,
       roadSegments: bgSegs,
+      latitude: currentPos.latitude,
+      longitude: currentPos.longitude,
     );
     // ASCII Base64 envelope keeps embedded zero bytes intact through the
     // ESP32 Arduino BLE String callback while staying below the 509-byte MTU.
@@ -214,16 +216,20 @@ extension _NavigationActions on _MotoNavScreenState {
     required double headingDeg,
     required List<List<int>> routePoints,
     required List<List<int>> roadSegments,
+    required double latitude,
+    required double longitude,
   }) {
     final routeCount = min(routePoints.length, 10);
     final roadCount = min(roadSegments.length, 35);
-    final byteData = ByteData(18 + routeCount * 4 + roadCount * 9);
-    // "GPXN" + protocol version 1.
+    // Version 2 adds the phone's authoritative GPS position (latitude and
+    // longitude in signed E7 integers) for local microSD map lookup.
+    final byteData = ByteData(26 + routeCount * 4 + roadCount * 9);
+    // "GPXN" + protocol version 2.
     byteData.setUint8(0, 0x47);
     byteData.setUint8(1, 0x50);
     byteData.setUint8(2, 0x58);
     byteData.setUint8(3, 0x4E);
-    byteData.setUint8(4, 1);
+    byteData.setUint8(4, 2);
     byteData.setUint16(5, distanceToTurnM.clamp(0, 65535).toInt(), Endian.little);
     byteData.setUint8(7, turnType.clamp(0, 3).toInt());
     byteData.setUint8(8, speedKmh.clamp(0, 255).toInt());
@@ -243,8 +249,10 @@ extension _NavigationActions on _MotoNavScreenState {
     byteData.setUint8(15, imperial ? 1 : 0);
     byteData.setUint8(16, routeCount);
     byteData.setUint8(17, roadCount);
+    byteData.setInt32(18, (latitude * 10000000).round(), Endian.little);
+    byteData.setInt32(22, (longitude * 10000000).round(), Endian.little);
 
-    var offset = 18;
+    var offset = 26;
     for (var i = 0; i < routeCount; i++) {
       byteData.setInt16(offset, routePoints[i][0].clamp(-205, 205).toInt(), Endian.little);
       byteData.setInt16(offset + 2, routePoints[i][1].clamp(-210, 160).toInt(), Endian.little);
