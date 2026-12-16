@@ -1,3 +1,4 @@
+# Refresh build trigger: latest Hybrid Android APK verification.
 name: Build GPXMotoNav Android APK - HYBRID SD MAP UK
 
 on:
