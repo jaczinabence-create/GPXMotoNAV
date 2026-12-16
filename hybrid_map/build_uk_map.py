@@ -20,7 +20,7 @@ HEADER = struct.Struct("<8sHHffffHHHIIII14s")
 INDEX_ENTRY = struct.Struct("<II")
 RECORD = struct.Struct("<B3xiiii")
 BOUNDS = (-8.75, 2.10, 49.80, 60.95)
-CELL_MDEG = 20
+CELL_MDEG = 10
 MAX_SEGMENT_METRES = 160.0
 ROAD_CLASSES = {
     "motorway": 3, "motorway_link": 3, "trunk": 3, "trunk_link": 3,
