@@ -41,6 +41,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: GPXMotoNAV-UK-SD-MAP
-          path: GPXMotoNAV-UK.gpm
+          path: |
+            GPXMotoNAV-UK.gpm
+            GPXMotoNAV-UK.gpm.json
           if-no-files-found: error
           retention-days: 30
