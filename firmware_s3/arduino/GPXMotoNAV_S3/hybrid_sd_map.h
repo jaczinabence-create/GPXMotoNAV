@@ -75,6 +75,7 @@ class HybridSdRoadMap {
   bool query(int32_t latitudeE7, int32_t longitudeE7, float headingDeg,
              const Point2 *routePoints, uint8_t routeCount) {
     if (!mapValid_ || !file_) return false;
+    routeCount = min((uint8_t)10, routeCount);
     const double lat = latitudeE7 / 10000000.0;
     const double lon = longitudeE7 / 10000000.0;
     if (hasLastQuery_) {
