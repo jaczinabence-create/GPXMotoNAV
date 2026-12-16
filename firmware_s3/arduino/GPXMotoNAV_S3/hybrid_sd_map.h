@@ -86,8 +86,8 @@ class HybridSdRoadMap {
       bool routeChanged = routeCount != lastRouteCount_;
       if (!routeChanged) {
         for (uint8_t i = 0; i < routeCount; ++i) {
-          if (routePoints[i].x != lastRoute_[i].x ||
-              routePoints[i].y != lastRoute_[i].y) {
+          if (abs((int)routePoints[i].x - (int)lastRoute_[i].x) > 6 ||
+              abs((int)routePoints[i].y - (int)lastRoute_[i].y) > 6) {
             routeChanged = true;
             break;
           }
@@ -290,7 +290,11 @@ class HybridSdRoadMap {
     const float cross2 = abx * (dy - ay) - aby * (dx - ax);
     const float cross3 = cdx * (ay - cy) - cdy * (ax - cx);
     const float cross4 = cdx * (by - cy) - cdy * (bx - cx);
-    if (((cross1 <= 0 && cross2 >= 0) || (cross1 >= 0 && cross2 <= 0)) &&
+    const bool boxesOverlap =
+        max(min(ax, bx), min(cx, dx)) <= min(max(ax, bx), max(cx, dx)) &&
+        max(min(ay, by), min(cy, dy)) <= min(max(ay, by), max(cy, dy));
+    if (boxesOverlap &&
+        ((cross1 <= 0 && cross2 >= 0) || (cross1 >= 0 && cross2 <= 0)) &&
         ((cross3 <= 0 && cross4 >= 0) || (cross3 >= 0 && cross4 <= 0))) {
       return 0.0f;
     }
