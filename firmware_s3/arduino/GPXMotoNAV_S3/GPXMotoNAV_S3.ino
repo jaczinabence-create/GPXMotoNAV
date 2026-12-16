@@ -84,6 +84,7 @@ struct Segment2 { int16_t x1, y1, x2, y2; uint8_t style = 0; };
 struct NavState {
   int distanceM = 0, turnType = 0, speedKmh = 0, speedLimitKmh = -1;
   float remainingKm = 0, heading = 0;
+  int32_t latitudeE7 = 0, longitudeE7 = 0;
   bool imperial = false, received = false;
   Point2 route[10]; uint8_t routeCount = 0;
   Segment2 roads[48]; uint8_t roadCount = 0;
@@ -503,6 +504,8 @@ static void updateNavAnimation() {
     nav.speedKmh = lerpInt(navFrom.speedKmh, navTarget.speedKmh);
     nav.remainingKm = lerpFloat(navFrom.remainingKm, navTarget.remainingKm);
     nav.heading = lerpFloat(navFrom.heading, navTarget.heading);
+    nav.latitudeE7 = navTarget.latitudeE7;
+    nav.longitudeE7 = navTarget.longitudeE7;
     nav.turnType = (t < 0.65f) ? navFrom.turnType : navTarget.turnType;
     nav.speedLimitKmh = navTarget.speedLimitKmh;
     nav.imperial = navTarget.imperial;
@@ -554,14 +557,20 @@ static uint16_t readU16LE(const uint8_t *p) {
 static int16_t readI16LE(const uint8_t *p) {
   return (int16_t)readU16LE(p);
 }
+static int32_t readI32LE(const uint8_t *p) {
+  return (int32_t)((uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+                   ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24));
+}
 
-// Versioned compact navigation frame. Parser accepts up to 48 roads; current
-// Base64-wrapped Android sender caps its raw frame at 373 bytes / 35 roads.
+// Version 1 remains supported for compatibility. Version 2 adds the
+// authoritative phone GPS position used by the local microSD road layer.
 static void parseBinaryPacket(const uint8_t *p, uint16_t length) {
-  if (length < 18 || p[4] != 1) return;
+  if (length < 18 || (p[4] != 1 && p[4] != 2)) return;
+  const uint16_t headerSize = p[4] == 2 ? 26 : 18;
+  if (length < headerSize) return;
   const uint8_t routeCount = min((uint8_t)10, p[16]);
   const uint8_t roadCount = min((uint8_t)48, p[17]);
-  const uint16_t expected = 18 + routeCount * 4 + roadCount * 9;
+  const uint16_t expected = headerSize + routeCount * 4 + roadCount * 9;
   if (length < expected) return;
 
   NavState incoming = navTarget;
@@ -572,10 +581,14 @@ static void parseBinaryPacket(const uint8_t *p, uint16_t length) {
   incoming.remainingKm = readU16LE(p + 11) / 10.0f;
   incoming.heading = readU16LE(p + 13);
   incoming.imperial = (p[15] & 1) != 0;
+  if (p[4] == 2) {
+    incoming.latitudeE7 = readI32LE(p + 18);
+    incoming.longitudeE7 = readI32LE(p + 22);
+  }
   incoming.routeCount = routeCount;
   incoming.roadCount = roadCount;
 
-  uint16_t offset = 18;
+  uint16_t offset = headerSize;
   for (uint8_t i = 0; i < routeCount; ++i) {
     incoming.route[i] = {
       (int16_t)constrain((int)readI16LE(p + offset), -205, 205),
