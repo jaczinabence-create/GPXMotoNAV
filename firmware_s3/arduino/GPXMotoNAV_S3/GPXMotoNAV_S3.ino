@@ -838,7 +838,8 @@ void loop() {
       millis() - lastSdRoadQueryMs >= 500) {
     lastSdRoadQueryMs = millis();
     if (sdRoadMap.query(navTarget.latitudeE7, navTarget.longitudeE7,
-                        navTarget.heading) && currentPage == PAGE_NAV) {
+                        navTarget.heading, navTarget.route,
+                        navTarget.routeCount) && currentPage == PAGE_NAV) {
       renderPage();
     }
   }
