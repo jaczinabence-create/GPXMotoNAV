@@ -31,23 +31,21 @@ jobs:
       - name: Test map format and converter
         working-directory: hybrid_map
         run: python -m unittest discover -s tests -v
-      # Pushes run converter tests only. The full UK extract is downloaded
-      # only on an explicit workflow_dispatch to avoid repeating multi-GB work
-      # for every small code change.
+      # Full build runs on manual dispatch, or on a deliberately tagged workflow commit.
       - name: Download latest Geofabrik UK extract
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[build-uk-map]')
         run: |
           curl --fail --location --retry 6 --retry-all-errors --retry-delay 10 --connect-timeout 30 --max-time 1800 \
             https://download.geofabrik.de/europe/united-kingdom-latest.osm.pbf \
             --output united-kingdom-latest.osm.pbf
       - name: Convert PBF to indexed road map
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[build-uk-map]')
         run: |
           python hybrid_map/build_uk_map.py \
             --input united-kingdom-latest.osm.pbf \
             --output GPXMotoNAV-UK.gpm
       - name: Upload UK microSD map package
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[build-uk-map]')
         uses: actions/upload-artifact@v4
         with:
           name: GPXMotoNAV-UK-SD-MAP
