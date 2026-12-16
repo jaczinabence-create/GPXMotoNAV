@@ -1,6 +1,11 @@
 part of 'main.dart';
 
 extension _LocationActions on _MotoNavScreenState {
+  DateTime? _lastAcceptedGpsTime;
+  LatLng? _lastAcceptedGpsPosition;
+  double _lastAcceptedGpsSpeed = 0;
+  double _lastAcceptedGpsAccuracy = 0;
+
   Future<void> _initPermissionsAndLocation() async {
     await [
       Permission.location,
@@ -10,9 +15,15 @@ extension _LocationActions on _MotoNavScreenState {
 
     try {
       Position pos = await Geolocator.getCurrentPosition();
-      setState(() {
+      if (pos.latitude.isFinite && pos.longitude.isFinite &&
+          pos.accuracy.isFinite && pos.accuracy <= 40) {
         currentPos = LatLng(pos.latitude, pos.longitude);
-      });
+        _lastAcceptedGpsPosition = currentPos;
+        _lastAcceptedGpsTime = DateTime.now();
+        _lastAcceptedGpsSpeed = max(0.0, pos.speed);
+        _lastAcceptedGpsAccuracy = pos.accuracy;
+      }
+      setState(() {});
       mapController.move(currentPos, 15.0);
       _refreshMapTheme();
       _fetchNearbyRoadsIfNeeded(currentPos);
@@ -26,8 +37,35 @@ extension _LocationActions on _MotoNavScreenState {
       ),
     ).listen((Position pos) {
       if (!isSimulating) {
+        // Reject invalid or very inaccurate fixes before they can jump the
+        // route cursor, fetch a different road neighbourhood, or rotate the map.
+        if (!pos.latitude.isFinite || !pos.longitude.isFinite ||
+            !pos.accuracy.isFinite || pos.accuracy > 40) {
+          debugPrint('GPXMotoNAV: ignoring poor GPS fix (' + pos.accuracy.toString() + ' m)');
+          return;
+        }
+        final candidate = LatLng(pos.latitude, pos.longitude);
+        final now = DateTime.now();
+        if (_lastAcceptedGpsPosition != null && _lastAcceptedGpsTime != null) {
+          final elapsed = max(0.1,
+              now.difference(_lastAcceptedGpsTime!).inMilliseconds / 1000.0);
+          final moved = const Distance().as(
+              LengthUnit.Meter, _lastAcceptedGpsPosition!, candidate);
+          final plausible = max(
+              65.0,
+              max(pos.speed, _lastAcceptedGpsSpeed) * elapsed +
+                  pos.accuracy + _lastAcceptedGpsAccuracy + 15.0);
+          if (moved > plausible) {
+            debugPrint('GPXMotoNAV: rejecting GPS jump (' + moved.toStringAsFixed(0) + ' m)');
+            return;
+          }
+        }
+        _lastAcceptedGpsPosition = candidate;
+        _lastAcceptedGpsTime = now;
+        _lastAcceptedGpsSpeed = max(0.0, pos.speed);
+        _lastAcceptedGpsAccuracy = pos.accuracy;
         setState(() {
-          currentPos = LatLng(pos.latitude, pos.longitude);
+          currentPos = candidate;
           hasValidGpsHeading =
               pos.speed >= 1.5 && pos.heading >= 0 && pos.heading <= 360;
           if (hasValidGpsHeading) currentHeading = pos.heading;
