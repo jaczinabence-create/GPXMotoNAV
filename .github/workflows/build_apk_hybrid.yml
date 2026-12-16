@@ -1,0 +1,193 @@
+name: Build GPXMotoNav Android APK - HYBRID SD MAP UK
+
+on:
+  push:
+    branches: [ feature/hybrid-sdmap-uk ]
+    paths:
+      - 'lib/**'
+      - 'assets/**'
+      - 'pubspec.yaml'
+      - '.github/workflows/**'
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+
+      - name: Refresh Android v2 Embedding & Permissions
+        run: |
+          rm -rf android
+          flutter create . --platforms=android --org com.motonav --project-name gpxmotonav
+          python3 - << 'EOF'
+          # AndroidManifest.xml jogosultságok (BLE + GPS)
+          manifest_path = "android/app/src/main/AndroidManifest.xml"
+          with open(manifest_path, "r") as f:
+              manifest = f.read()
+
+          perms = """
+              <uses-permission android:name="android.permission.INTERNET"/>
+              <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+              <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+              <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30"/>
+              <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30"/>
+              <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation"/>
+              <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+          """
+          manifest = manifest.replace("<application", perms + "\n    <application", 1)
+          manifest = manifest.replace('android:label="gpxmotonav"', 'android:label="GPX motoNAV"')
+          manifest = manifest.replace("<application", '<application android:usesCleartextTraffic="true"', 1)
+          with open(manifest_path, "w") as f:
+              f.write(manifest)
+
+          # minSdk = 21 beállítása a flutter_blue_plus-hoz
+          for gradle_file in ["android/app/build.gradle", "android/app/build.gradle.kts"]:
+              try:
+                  with open(gradle_file, "r") as f:
+                      g = f.read()
+                  g = g.replace("minSdk = flutter.minSdkVersion", "minSdk = 21")
+                  g = g.replace("minSdkVersion flutter.minSdkVersion", "minSdkVersion 21")
+                  g = g.replace("compileSdk = flutter.compileSdkVersion", "compileSdk = 36")
+                  g = g.replace("compileSdkVersion flutter.compileSdkVersion", "compileSdkVersion 36")
+                  with open(gradle_file, "w") as f:
+                      f.write(g)
+              except FileNotFoundError:
+                  pass
+          EOF
+
+      - name: Generate Android Launcher Icons from assets/icon.png
+        run: |
+          python3 -m pip install pillow
+          python3 - << 'EOF'
+          import os
+          from PIL import Image
+
+          icon_path = "assets/icon.png" if os.path.exists("assets/icon.png") else "assets/icon.jpg"
+          img = Image.open(icon_path).convert("RGBA")
+          bg = Image.new("RGBA", img.size, (0, 0, 0, 255))
+          combined = Image.alpha_composite(bg, img).convert("RGB")
+
+          sizes = {
+              "mipmap-mdpi": 48,
+              "mipmap-hdpi": 72,
+              "mipmap-xhdpi": 96,
+              "mipmap-xxhdpi": 144,
+              "mipmap-xxxhdpi": 192,
+          }
+
+          res_dir = "android/app/src/main/res"
+          for folder, size in sizes.items():
+              out_dir = os.path.join(res_dir, folder)
+              os.makedirs(out_dir, exist_ok=True)
+              resized = combined.resize((size, size), Image.Resampling.LANCZOS)
+              resized.save(os.path.join(out_dir, "ic_launcher.png"))
+              resized.save(os.path.join(out_dir, "ic_launcher_round.png"))
+
+          anydpi = os.path.join(res_dir, "mipmap-anydpi-v26")
+          if os.path.exists(anydpi):
+              for f in os.listdir(anydpi):
+                  os.remove(os.path.join(anydpi, f))
+          EOF
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Configure and verify Android SDK level
+        run: |
+          python3 - << 'PY'
+          from pathlib import Path
+
+          candidates = [
+              Path("android/app/build.gradle.kts"),
+              Path("android/app/build.gradle"),
+          ]
+          gradle = next((p for p in candidates if p.exists()), None)
+          if gradle is None:
+              raise SystemExit("Android app Gradle file was not generated")
+
+          lines = gradle.read_text().splitlines()
+          matches = []
+          for i, line in enumerate(lines):
+              stripped = line.strip()
+              if stripped.startswith("compileSdk"):
+                  indent = line[:len(line) - len(line.lstrip())]
+                  key = "compileSdkVersion" if stripped.startswith("compileSdkVersion") else "compileSdk"
+                  lines[i] = f"{indent}{key} = 36" if key == "compileSdk" else f"{indent}{key} 36"
+                  matches.append(i + 1)
+
+          if not matches:
+              raise SystemExit("No compileSdk declaration found in " + str(gradle))
+          gradle.write_text("\n".join(lines) + "\n")
+
+          verified = gradle.read_text()
+          if not any(line.strip() in ("compileSdk = 36", "compileSdkVersion 36", "compileSdkVersion = 36") for line in verified.splitlines()):
+              raise SystemExit("compileSdk 36 verification failed")
+          print(f"Verified app compileSdk 36 in {gradle}; updated line(s): {matches}")
+
+          print("Verified app compileSdk 36; dependency compatibility is handled by pubspec overrides.")
+          PY
+
+      - name: Align Flutter plugin Android SDK levels
+        run: |
+          python3 - << 'PY'
+          from pathlib import Path
+          import re
+
+          pub_cache = Path.home() / ".pub-cache" / "hosted" / "pub.dev"
+          if not pub_cache.exists():
+              raise SystemExit("Pub cache directory not found")
+
+          patched = []
+          for gradle in pub_cache.rglob("build.gradle*"):
+              if gradle.parent.name != "android" or gradle.suffix not in (".gradle", ".kts"):
+                  continue
+
+              source = gradle.read_text()
+              lines = source.splitlines()
+              changed = False
+              for index, line in enumerate(lines):
+                  match = re.match(r"^(\s*)(compileSdkVersion|compileSdk)\b.*$", line)
+                  if not match:
+                      continue
+                  indent, key = match.groups()
+                  replacement = f"{indent}compileSdk = 36" if gradle.suffix == ".kts" else f"{indent}compileSdkVersion 36"
+                  if line != replacement:
+                      lines[index] = replacement
+                      changed = True
+
+              if changed:
+                  gradle.write_text("\n".join(lines) + "\n")
+                  patched.append(str(gradle))
+
+          picker = [p for p in patched if Path(p).parent.parent.name.startswith("file_picker-")]
+          if not picker:
+              raise SystemExit("file_picker Android Gradle compileSdk was not updated; refusing to continue")
+
+          for path in patched:
+              print("Updated plugin SDK:", path)
+          print("Verified file_picker Android module compileSdk 36")
+          PY
+
+      - name: Build Android APK
+        run: flutter build apk --release
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GPXMotoNav-Android-APK-HYBRID-SD-UK
+          path: build/app/outputs/flutter-apk/app-release.apk
+          
