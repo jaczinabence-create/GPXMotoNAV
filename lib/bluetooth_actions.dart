@@ -1,6 +1,19 @@
 part of 'main.dart';
 
 extension _BluetoothActions on _MotoNavScreenState {
+  void _scheduleBleReconnect() {
+    if (!mounted || connectedDevice != null || isConnecting) return;
+    bleReconnectTimer?.cancel();
+    const delays = [3, 5, 10, 20, 30, 60];
+    final delaySeconds = delays[min(bleReconnectAttempt, delays.length - 1)];
+    bleReconnectAttempt = min(bleReconnectAttempt + 1, delays.length - 1);
+    bleReconnectTimer = Timer(Duration(seconds: delaySeconds), () {
+      if (mounted && connectedDevice == null && !isConnecting) {
+        _connectToEsp32();
+      }
+    });
+  }
+
   void _handleImuPacket(List<int> bytes) {
     if (bytes.isEmpty) return;
     try {
@@ -25,7 +38,8 @@ extension _BluetoothActions on _MotoNavScreenState {
   }
 
   Future<void> _connectToEsp32() async {
-    if (isConnecting) return;
+    if (isConnecting || connectedDevice != null) return;
+    bleReconnectTimer?.cancel();
     isConnecting = true;
 
     setState(() => bleStatus = t('searching'));
@@ -63,6 +77,7 @@ extension _BluetoothActions on _MotoNavScreenState {
               navCharacteristic = null;
               isConnecting = false;
               setState(() => bleStatus = t('disconnected'));
+              _scheduleBleReconnect();
             });
             try {
               await r.device.requestMtu(512);
@@ -75,6 +90,8 @@ extension _BluetoothActions on _MotoNavScreenState {
                 for (var c in s.characteristics) {
                   if (c.uuid == charUuid) {
                     navCharacteristic = c;
+                    bleReconnectAttempt = 0;
+                    bleReconnectTimer?.cancel();
                     try {
                       await c.setNotifyValue(true);
                       await imuSubscription?.cancel();
@@ -97,6 +114,7 @@ extension _BluetoothActions on _MotoNavScreenState {
             connectionSubscription = null;
           } finally {
             isConnecting = false;
+            if (connectedDevice == null) _scheduleBleReconnect();
           }
           break;
         }
@@ -107,6 +125,7 @@ extension _BluetoothActions on _MotoNavScreenState {
       if (mounted && connectedDevice == null) {
         setState(() => bleStatus = t('not_found'));
         isConnecting = false;
+        _scheduleBleReconnect();
       }
     });
   }
