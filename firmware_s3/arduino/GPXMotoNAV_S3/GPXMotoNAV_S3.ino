@@ -1040,6 +1040,7 @@ static void initBluetooth() {
 }
 
 void setup() {
+  Serial.setRxBufferSize(32768);
   Serial.begin(115200); delay(150); Serial.println("\nGPXMotoNAV S3 boot");
   Wire.begin(IIC_SDA,IIC_SCL); pinMode(TP_RESET,OUTPUT); digitalWrite(TP_RESET,LOW); delay(30); digitalWrite(TP_RESET,HIGH); delay(80);
   framebufferActive = framebuffer->begin();
