@@ -775,13 +775,13 @@ static void startOtaAccessPoint() {
           };
           float bounds[4];
           memcpy(bounds, h + 12, sizeof(bounds));
-          const uint64_t cells = (uint64_t)u16(h + 26) * u16(h + 28);
-          const uint64_t refsOffset = u32(h + 40);
-          const uint64_t recordsOffset = u32(h + 44);
+          const uint64_t cells = (uint64_t)u16(h + 30) * u16(h + 32);
+          const uint64_t refsOffset = u32(h + 42);
+          const uint64_t recordsOffset = u32(h + 46);
           const uint64_t expectedRefs = 64ULL + cells * 8ULL;
-          const uint64_t expectedRecords = refsOffset + (uint64_t)u32(h + 36) * 4ULL;
-          const uint64_t expectedSize = recordsOffset + (uint64_t)u32(h + 32) * 20ULL;
-          valid = u16(h + 24) == 10 && cells > 0 && cells <= 2000000ULL &&
+          const uint64_t expectedRecords = refsOffset + (uint64_t)u32(h + 38) * 4ULL;
+          const uint64_t expectedSize = recordsOffset + (uint64_t)u32(h + 34) * 20ULL;
+          valid = u16(h + 28) == 10 && cells > 0 && cells <= 2000000ULL &&
                   isfinite(bounds[0]) && isfinite(bounds[1]) &&
                   isfinite(bounds[2]) && isfinite(bounds[3]) &&
                   bounds[0] < bounds[1] && bounds[2] < bounds[3] &&
