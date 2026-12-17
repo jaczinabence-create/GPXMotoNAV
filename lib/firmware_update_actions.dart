@@ -167,7 +167,7 @@ extension _FirmwareUpdateActions on _MotoNavScreenState {
 
   Future<void> _selectAndUploadMapUsb() async {
     if (isUsbMapUploading) return;
-    UsbSerialPort? port;
+    SerialPort? port;
     StreamSubscription<Uint8List>? subscription;
     final incomingLines = ListQueue<String>();
     Completer<void>? lineSignal;
@@ -231,10 +231,7 @@ extension _FirmwareUpdateActions on _MotoNavScreenState {
             ? 'Nem található USB-s soros eszköz. Csatlakoztasd az ESP32-S3-at USB-C kábellel.'
             : 'No USB serial device found. Connect the ESP32-S3 with a USB-C data cable.');
       }
-      final device = serialDevices.firstWhere(
-        (d) => d.productName?.toLowerCase().contains('esp') ?? false,
-        orElse: () => serialDevices.first,
-      );
+      final device = serialDevices.first;
       port = await usb.open(
         device,
         config: const SerialConfig(baudRate: 115200, dtr: true),
