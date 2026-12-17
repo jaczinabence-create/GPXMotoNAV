@@ -567,7 +567,7 @@ extension _SettingsActions on _MotoNavScreenState {
             ),
           ),
           const SizedBox(height: 10),
-          Center(child: Text('GPX motoNAV  •  1.0.0',
+          Center(child: Text('GPX motoNAV  •  1.1.0',
               style: TextStyle(color: Colors.white.withOpacity(0.35), fontSize: 11))),
         ],
       ),
