@@ -176,7 +176,7 @@ extension _NavigationActions on _MotoNavScreenState {
       });
     }
 
-    final binaryFrame = _encodeNavigationPacket(
+    final packets = _encodeNavigationPackets(
       distanceToTurnM: stepDistM,
       turnType: turnType,
       remainingKm: remMeters / 1000.0,
@@ -189,15 +189,15 @@ extension _NavigationActions on _MotoNavScreenState {
       latitude: currentPos.latitude,
       longitude: currentPos.longitude,
     );
-    // ASCII Base64 envelope keeps embedded zero bytes intact through the
-    // ESP32 Arduino BLE String callback while staying below the 509-byte MTU.
-    final payload = utf8.encode('!${base64Encode(binaryFrame)}');
 
     if (navCharacteristic != null) {
       try {
-        // The packet is capped below the 509-byte ATT payload available at
-        // the negotiated 512-byte MTU.
-        await navCharacteristic!.write(payload, withoutResponse: true);
+        // Chunks are sent in order with acknowledged writes. The S3 queues
+        // each frame and swaps the road layer only after the complete set arrives.
+        for (final packet in packets) {
+          final payload = utf8.encode('!${base64Encode(packet)}');
+          await navCharacteristic!.write(payload, withoutResponse: false);
+        }
       } catch (_) {}
     }
   }
@@ -238,7 +238,7 @@ extension _NavigationActions on _MotoNavScreenState {
     return screenPoints;
   }
 
-  List<int> _encodeNavigationPacket({
+  List<List<int>> _encodeNavigationPackets({
     required int distanceToTurnM,
     required int turnType,
     required double remainingKm,
@@ -251,55 +251,65 @@ extension _NavigationActions on _MotoNavScreenState {
     required double latitude,
     required double longitude,
   }) {
+    const int roadsPerPacket = 30;
+    const int headerSize = 28;
     final routeCount = min(routePoints.length, 10);
-    final roadCount = min(roadSegments.length, 35);
-    // Version 2 adds the phone's authoritative GPS position (latitude and
-    // longitude in signed E7 integers) for local microSD map lookup.
-    final byteData = ByteData(26 + routeCount * 4 + roadCount * 9);
-    // "GPXN" + protocol version 2.
-    byteData.setUint8(0, 0x47);
-    byteData.setUint8(1, 0x50);
-    byteData.setUint8(2, 0x58);
-    byteData.setUint8(3, 0x4E);
-    byteData.setUint8(4, 2);
-    byteData.setUint16(5, distanceToTurnM.clamp(0, 65535).toInt(), Endian.little);
-    byteData.setUint8(7, turnType.clamp(0, 3).toInt());
-    byteData.setUint8(8, speedKmh.clamp(0, 255).toInt());
-    byteData.setInt16(9, speedLimitKmh.clamp(-1, 32767).toInt(), Endian.little);
-    byteData.setUint16(
-      11,
-      (remainingKm.isFinite ? remainingKm.clamp(0, 6553.5) * 10 : 0)
-          .round()
-          .clamp(0, 65535).toInt(),
-      Endian.little,
-    );
-    byteData.setUint16(
-      13,
-      (headingDeg.isFinite ? headingDeg.round() : 0).clamp(0, 359).toInt(),
-      Endian.little,
-    );
-    byteData.setUint8(15, imperial ? 1 : 0);
-    byteData.setUint8(16, routeCount);
-    byteData.setUint8(17, roadCount);
-    byteData.setInt32(18, (latitude * 10000000).round(), Endian.little);
-    byteData.setInt32(22, (longitude * 10000000).round(), Endian.little);
+    final totalRoads = min(roadSegments.length, 90);
+    final chunkCount = max(1, (totalRoads + roadsPerPacket - 1) ~/ roadsPerPacket);
+    final packets = <List<int>>[];
 
-    var offset = 26;
-    for (var i = 0; i < routeCount; i++) {
-      byteData.setInt16(offset, routePoints[i][0].clamp(-205, 205).toInt(), Endian.little);
-      byteData.setInt16(offset + 2, routePoints[i][1].clamp(-210, 160).toInt(), Endian.little);
-      offset += 4;
+    for (var chunkIndex = 0; chunkIndex < chunkCount; chunkIndex++) {
+      final roadStart = chunkIndex * roadsPerPacket;
+      final chunkRoadCount = min(roadsPerPacket, totalRoads - roadStart);
+      final byteData = ByteData(headerSize + routeCount * 4 + chunkRoadCount * 9);
+      byteData.setUint8(0, 0x47);
+      byteData.setUint8(1, 0x50);
+      byteData.setUint8(2, 0x58);
+      byteData.setUint8(3, 0x4E);
+      // Protocol v3 adds chunk index/count so the S3 can assemble a complete
+      // road layer without showing a partially updated map.
+      byteData.setUint8(4, 3);
+      byteData.setUint16(5, distanceToTurnM.clamp(0, 65535).toInt(), Endian.little);
+      byteData.setUint8(7, turnType.clamp(0, 3).toInt());
+      byteData.setUint8(8, speedKmh.clamp(0, 255).toInt());
+      byteData.setInt16(9, speedLimitKmh.clamp(-1, 32767).toInt(), Endian.little);
+      byteData.setUint16(
+        11,
+        (remainingKm.isFinite ? remainingKm.clamp(0, 6553.5) * 10 : 0)
+            .round().clamp(0, 65535).toInt(),
+        Endian.little,
+      );
+      byteData.setUint16(
+        13,
+        (headingDeg.isFinite ? headingDeg.round() : 0).clamp(0, 359).toInt(),
+        Endian.little,
+      );
+      byteData.setUint8(15, imperial ? 1 : 0);
+      byteData.setUint8(16, routeCount);
+      byteData.setUint8(17, chunkRoadCount);
+      byteData.setInt32(18, (latitude * 10000000).round(), Endian.little);
+      byteData.setInt32(22, (longitude * 10000000).round(), Endian.little);
+      byteData.setUint8(26, chunkIndex);
+      byteData.setUint8(27, chunkCount);
+
+      var offset = headerSize;
+      for (var i = 0; i < routeCount; i++) {
+        byteData.setInt16(offset, routePoints[i][0].clamp(-205, 205).toInt(), Endian.little);
+        byteData.setInt16(offset + 2, routePoints[i][1].clamp(-210, 160).toInt(), Endian.little);
+        offset += 4;
+      }
+      for (var i = 0; i < chunkRoadCount; i++) {
+        final segment = roadSegments[roadStart + i];
+        byteData.setUint8(offset, segment[0].clamp(0, 3).toInt());
+        byteData.setInt16(offset + 1, segment[1].clamp(-205, 205).toInt(), Endian.little);
+        byteData.setInt16(offset + 3, segment[2].clamp(-210, 160).toInt(), Endian.little);
+        byteData.setInt16(offset + 5, segment[3].clamp(-205, 205).toInt(), Endian.little);
+        byteData.setInt16(offset + 7, segment[4].clamp(-210, 160).toInt(), Endian.little);
+        offset += 9;
+      }
+      packets.add(byteData.buffer.asUint8List().toList(growable: false));
     }
-    for (var i = 0; i < roadCount; i++) {
-      final segment = roadSegments[i];
-      byteData.setUint8(offset, segment[0].clamp(0, 3).toInt());
-      byteData.setInt16(offset + 1, segment[1].clamp(-205, 205).toInt(), Endian.little);
-      byteData.setInt16(offset + 3, segment[2].clamp(-210, 160).toInt(), Endian.little);
-      byteData.setInt16(offset + 5, segment[3].clamp(-205, 205).toInt(), Endian.little);
-      byteData.setInt16(offset + 7, segment[4].clamp(-210, 160).toInt(), Endian.little);
-      offset += 9;
-    }
-    return byteData.buffer.asUint8List().toList(growable: false);
+    return packets;
   }
 
   List<List<int>> _projectBackgroundRoads({
@@ -494,7 +504,7 @@ extension _NavigationActions on _MotoNavScreenState {
         selected.add(segment);
         // Keep below the firmware's packet budget. Features are considered
         // in route relevance order and their geometry remains sequential.
-        if (selected.length >= 35) return selected;
+        if (selected.length >= 90) return selected;
       }
     }
     return selected;
