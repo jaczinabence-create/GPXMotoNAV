@@ -473,12 +473,19 @@ extension _NavigationActions on _MotoNavScreenState {
       var closestVisibleIndex = 0;
       var closestVisibleDistance = double.infinity;
       var isConnected = false;
+      var closestJunctionIndex = -1;
+      var closestJunctionRiderDistance = double.infinity;
 
       for (var i = 0; i < way.points.length - 1; i++) {
         final (ax, ay) = local[i], (bx, by) = local[i + 1];
-        if (connectedSegment(ax, ay, bx, by)) isConnected = true;
-
         final riderDistance = pointSegmentDistance(0, 0, ax, ay, bx, by);
+        if (connectedSegment(ax, ay, bx, by)) {
+          isConnected = true;
+          if (riderDistance < closestJunctionRiderDistance) {
+            closestJunctionRiderDistance = riderDistance;
+            closestJunctionIndex = i;
+          }
+        }
         minRiderDistance = min(minRiderDistance, riderDistance);
         final a = projected[i], b = projected[i + 1];
         final line = clip(a[0], a[1], b[0], b[1]);
@@ -502,6 +509,19 @@ extension _NavigationActions on _MotoNavScreenState {
       }
 
       if (!isConnected || visibleSegments.isEmpty) continue;
+
+      // Anchor the retained geometry to the actual junction/crossing, rather
+      // than to a distant endpoint of a long road feature.
+      if (closestJunctionIndex >= 0) {
+        var nearestVisible = double.infinity;
+        for (var i = 0; i < visibleSegments.length; i++) {
+          final distance = (visibleSegments[i].index - closestJunctionIndex).abs().toDouble();
+          if (distance < nearestVisible) {
+            nearestVisible = distance;
+            closestVisibleIndex = i;
+          }
+        }
+      }
 
       // Retain a short contiguous section around the junction, not the whole
       // feature and not unrelated roads from nearby parallel streets.
