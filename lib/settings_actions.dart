@@ -346,6 +346,30 @@ extension _SettingsActions on _MotoNavScreenState {
                         ? 'UK offline térkép (.gpm) feltöltése'
                         : 'Upload UK offline map (.gpm)'),
                   )),
+                  if (isMapUploading) ...[
+                    const SizedBox(height: 12),
+                    Row(children: [
+                      Expanded(child: Text(
+                        mapUploadProgress >= 1.0
+                            ? (isHu ? 'Fájl elküldve – ESP32 ellenőrzi...' : 'File sent – ESP32 is validating...')
+                            : (isHu ? 'Térkép feltöltése' : 'Uploading map'),
+                        style: const TextStyle(color: Colors.white70, fontSize: 12),
+                      )),
+                      Text('${(mapUploadProgress * 100).round()}%',
+                        style: const TextStyle(color: Color(0xFFD4AF37),
+                          fontSize: 13, fontWeight: FontWeight.bold)),
+                    ]),
+                    const SizedBox(height: 7),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: LinearProgressIndicator(
+                        value: mapUploadProgress,
+                        minHeight: 8,
+                        backgroundColor: Colors.white12,
+                        valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFFD4AF37)),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 5),
                   Text(isHu
                       ? 'A térképcsomagból a GPXMotoNAV-UK.gpm fájlt válaszd ki. A feltöltés után a kijelző ellenőrzi, majd újraindul.'
