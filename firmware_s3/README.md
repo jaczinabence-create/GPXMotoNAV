@@ -16,6 +16,7 @@ The merged image is intended to be flashed at offset 0x0 with esptool. Split ima
 - On-device stationary calibration with 200 samples and Preferences persistence.
 - BLE GATT service/characteristic compatible with the existing Android app UUIDs.
 - Versioned compact binary BLE navigation frames (up to 90 phone-projected road segments) with legacy JSON compatibility.
+- Turn-distance values are display-stepped by the phone app (100 m above 500 m, 50 m down to 50 m, then 25 m and 0 m); route progress remains precise on the phone.
 - Phone-owned OpenFreeMap / OpenMapTiles vector tile decoding, road-class styling, viewport clipping and heading-up projection; the S3 draws only the geometry received over BLE.
 - Android in-memory and 32 MB disk tile caches with a 12-hour refresh window.
 - Projected route and layered road rendering in the circular map field.
