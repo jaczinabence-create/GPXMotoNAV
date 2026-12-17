@@ -30,30 +30,68 @@ extension _FirmwareUpdateActions on _MotoNavScreenState {
   }
 
   Future<void> _selectAndUploadMap() async {
-    if (!otaAccessPointRequested) return;
-    final picked = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: const ['gpm'],
-      withData: false,
-    );
-    if (picked == null || picked.files.isEmpty) return;
-    final file = picked.files.single;
-    final path = file.path;
-    if (path == null || file.size < 64) {
-      if (!mounted) return;
+    if (!otaAccessPointRequested) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(lang == 'hu'
-            ? 'Nem sikerült megnyitni a térképfájlt.'
-            : 'Could not open the map file.'),
+            ? 'Előbb indítsd el a kijelző Wi-Fi frissítő módját.'
+            : 'Start the display Wi-Fi update mode first.'),
       ));
       return;
     }
+
+    // .gpm has no reliably recognised Android MIME type. Ask Android for any
+    // file, then validate the extension ourselves instead of filtering the
+    // Storage Access Framework picker by an unknown MIME type.
     setState(() => isFirmwareUploading = true);
     try {
+      final picked = await FilePicker.platform.pickFiles(
+        type: FileType.any,
+        withData: false,
+        withReadStream: true,
+      );
+      if (picked == null || picked.files.isEmpty) return;
+
+      final file = picked.files.single;
+      final extension = (file.extension ??
+              (file.name.contains('.') ? file.name.split('.').last : ''))
+          .toLowerCase();
+      if (extension != 'gpm') {
+        throw Exception(lang == 'hu'
+            ? 'Nem .gpm térképfájlt választottál ki.'
+            : 'The selected file is not a .gpm map.');
+      }
+      if (file.size < 64) {
+        throw Exception(lang == 'hu'
+            ? 'A térképfájl túl kicsi vagy üres.'
+            : 'The map file is too small or empty.');
+      }
+
+      final http.MultipartFile uploadPart;
+      if (file.readStream != null) {
+        // Stream the map: the full UK map can be large, so do not load it all
+        // into the phone's memory just to upload it.
+        uploadPart = http.MultipartFile(
+          'map',
+          file.readStream!,
+          file.size,
+          filename: 'GPXMotoNAV-UK.gpm',
+        );
+      } else if (file.path != null) {
+        // Fallback for providers that return a filesystem path but no stream.
+        uploadPart = await http.MultipartFile.fromPath(
+          'map',
+          file.path!,
+          filename: 'GPXMotoNAV-UK.gpm',
+        );
+      } else {
+        throw Exception(lang == 'hu'
+            ? 'Az Android nem adott hozzáférést a fájl tartalmához. Válaszd ki újra a térképet.'
+            : 'Android did not provide access to the file contents. Please select the map again.');
+      }
+
       final request = http.MultipartRequest(
         'POST', Uri.parse('http://192.168.4.1/map-upload'));
-      request.files.add(await http.MultipartFile.fromPath(
-        'map', path, filename: 'GPXMotoNAV-UK.gpm'));
+      request.files.add(uploadPart);
       final response = await request.send().timeout(const Duration(minutes: 15));
       final body = await response.stream.bytesToString();
       if (response.statusCode != 200) {
