@@ -3,7 +3,7 @@ description: Minimalista motoros navigacio ESP32 kijelzohoz.
 publish_to: 'none'
 # Release format: V1.X.Y (X = larger feature updates, Y = fixes/patches).
 # Keep the major version at 1 for the current product generation; CI sets Android's build number.
-version: 1.0.1+1
+version: 1.1.0+1
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
