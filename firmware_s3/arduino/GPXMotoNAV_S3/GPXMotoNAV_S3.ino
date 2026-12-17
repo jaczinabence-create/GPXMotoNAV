@@ -308,7 +308,7 @@ static void drawNavigation() {
   }
 
   // Rider anchor sits lower to prioritize the road ahead.
-  const int cx=233, cy=265;
+  const int cx=233, cy=345; // Move rider marker 80px lower for more road-ahead space.
   // Quiet Beeline-style road context: background streets stay thin and
   // subdued so the active route remains the unmistakable visual priority.
   // Phone-owned map context: Android selects and projects the connected
