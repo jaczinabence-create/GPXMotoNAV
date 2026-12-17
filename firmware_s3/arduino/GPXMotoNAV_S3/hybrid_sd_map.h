@@ -117,8 +117,9 @@ class HybridSdRoadMap {
     const int centerY = (int)((lat - header_.minLat) / cellSize);
     uint16_t candidateCount = 0;
 
-    // A 3x3 neighbourhood of 0.01-degree cells covers the display area with
-    // room for GPS drift. Per-cell sampling bounds SD work in dense cities.
+    // Keep every query strictly bounded: one sequential reference read per
+    // nearby cell. Random seeks for hundreds of sampled IDs were starving BLE
+    // packet handling and display animation on the ESP32.
     for (int dy = -1; dy <= 1; ++dy) {
       for (int dx = -1; dx <= 1; ++dx) {
         const int x = centerX + dx, y = centerY + dy;
@@ -134,31 +135,13 @@ class HybridSdRoadMap {
         const uint32_t take = min((uint32_t)MAX_REFS_PER_CELL, refTotal);
         const uint64_t refsBase = (uint64_t)header_.refsOffset +
             (uint64_t)refStart * 4ULL;
-        if (take == refTotal) {
-          // Dense sequential case: one seek per cell, then stream the IDs.
-          if (!file_.seek((uint32_t)refsBase)) continue;
-          for (uint32_t i = 0; i < take; ++i) {
-            uint8_t rawId[4];
-            if (file_.read(rawId, sizeof(rawId)) != sizeof(rawId)) break;
-            const uint32_t id = readU32(rawId);
-            if (id < header_.recordCount && candidateCount < MAX_CANDIDATE_IDS) {
-              candidateIds_[candidateCount++] = id;
-            }
-          }
-        } else {
-          // Large cells are sampled evenly so one busy town cannot consume
-          // the entire bounded candidate buffer.
-          for (uint32_t i = 0; i < take; ++i) {
-            const uint32_t sample = (uint32_t)(((uint64_t)i * refTotal) / take);
-            const uint64_t refPos = refsBase + (uint64_t)sample * 4ULL;
-            if (refPos + 4ULL > header_.recordsOffset) break;
-            uint8_t rawId[4];
-            if (!file_.seek((uint32_t)refPos) ||
-                file_.read(rawId, sizeof(rawId)) != sizeof(rawId)) break;
-            const uint32_t id = readU32(rawId);
-            if (id < header_.recordCount && candidateCount < MAX_CANDIDATE_IDS) {
-              candidateIds_[candidateCount++] = id;
-            }
+        if (!file_.seek((uint32_t)refsBase)) continue;
+        for (uint32_t i = 0; i < take; ++i) {
+          uint8_t rawId[4];
+          if (file_.read(rawId, sizeof(rawId)) != sizeof(rawId)) break;
+          const uint32_t id = readU32(rawId);
+          if (id < header_.recordCount && candidateCount < MAX_CANDIDATE_IDS) {
+            candidateIds_[candidateCount++] = id;
           }
         }
       }
@@ -270,7 +253,7 @@ class HybridSdRoadMap {
   }
 
  private:
-  static constexpr uint32_t MAX_REFS_PER_CELL = 512;
+  static constexpr uint32_t MAX_REFS_PER_CELL = 24;
   static constexpr uint32_t MAX_CANDIDATE_IDS = 9 * MAX_REFS_PER_CELL;
   static constexpr uint8_t MAX_DRAW_ROADS = 48;
 
