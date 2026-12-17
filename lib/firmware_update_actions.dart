@@ -164,6 +164,201 @@ extension _FirmwareUpdateActions on _MotoNavScreenState {
     }
   }
 
+
+  Future<void> _selectAndUploadMapUsb() async {
+    if (isUsbMapUploading) return;
+    UsbSerialPort? port;
+    StreamSubscription<Uint8List>? subscription;
+    final incomingLines = ListQueue<String>();
+    Completer<void>? lineSignal;
+    String pendingText = '';
+
+    Future<String> nextUsbLine(Duration timeout) async {
+      while (incomingLines.isEmpty) {
+        final signal = Completer<void>();
+        lineSignal = signal;
+        await signal.future.timeout(timeout);
+      }
+      return incomingLines.removeFirst();
+    }
+
+    Future<String> waitForProtocolLine(
+      bool Function(String) matches,
+      Duration timeout,
+    ) async {
+      final deadline = DateTime.now().add(timeout);
+      while (DateTime.now().isBefore(deadline)) {
+        final remaining = deadline.difference(DateTime.now());
+        final line = await nextUsbLine(remaining);
+        if (line.startsWith('GPM_ERROR:')) throw Exception(line);
+        if (matches(line)) return line;
+      }
+      throw TimeoutException('ESP32 USB response timed out.');
+    }
+
+    int crc32(Uint8List bytes, int length) {
+      var crc = 0xFFFFFFFF;
+      for (var i = 0; i < length; i++) {
+        crc ^= bytes[i];
+        for (var bit = 0; bit < 8; bit++) {
+          crc = (crc >> 1) ^ ((crc & 1) != 0 ? 0xEDB88320 : 0);
+        }
+      }
+      return (~crc) & 0xFFFFFFFF;
+    }
+
+    try {
+      final picked = await FilePicker.platform.pickFiles(
+        type: FileType.any,
+        withData: false,
+        withReadStream: true,
+      );
+      if (picked == null || picked.files.isEmpty) return;
+      final file = picked.files.single;
+      final extension = (file.extension ??
+          (file.name.contains('.') ? file.name.split('.').last : '')).toLowerCase();
+      if (extension != 'gpm' || file.size < 64) {
+        throw Exception(lang == 'hu'
+            ? 'Érvényes, legalább 64 bájtos .gpm fájlt válassz.'
+            : 'Select a valid .gpm file of at least 64 bytes.');
+      }
+
+      final usb = UsbSerial.instance;
+      final devices = await usb.listDevices();
+      final serialDevices = devices.where((device) => device.isSerial).toList();
+      if (serialDevices.isEmpty) {
+        throw Exception(lang == 'hu'
+            ? 'Nem található USB-s soros eszköz. Csatlakoztasd az ESP32-S3-at USB-C kábellel.'
+            : 'No USB serial device found. Connect the ESP32-S3 with a USB-C data cable.');
+      }
+      final device = serialDevices.firstWhere(
+        (d) => d.productName?.toLowerCase().contains('esp') ?? false,
+        orElse: () => serialDevices.first,
+      );
+      port = await usb.open(
+        device,
+        config: const SerialConfig(baudRate: 115200, dtr: true),
+      );
+      subscription = port.input.listen((bytes) {
+        pendingText += String.fromCharCodes(bytes);
+        while (pendingText.contains('\n')) {
+          final newline = pendingText.indexOf('\n');
+          final line = pendingText.substring(0, newline).replaceAll('\r', '').trim();
+          pendingText = pendingText.substring(newline + 1);
+          if (line.isNotEmpty) {
+            if (incomingLines.length > 128) incomingLines.removeFirst();
+            incomingLines.addLast(line);
+            lineSignal?.complete();
+            lineSignal = null;
+          }
+        }
+        if (pendingText.length > 2048) pendingText = '';
+      });
+
+      setState(() {
+        isUsbMapUploading = true;
+        usbMapUploadProgress = 0;
+      });
+      // DTR may reset the S3. Allow its USB CDC interface and sketch to boot.
+      await Future.delayed(const Duration(seconds: 2));
+      await port.writeText('GPM_BEGIN:${file.size}\n');
+      await waitForProtocolLine(
+        (line) => line == 'GPM_READY',
+        const Duration(seconds: 30),
+      );
+
+      Stream<List<int>> source;
+      if (file.readStream != null) {
+        source = file.readStream!;
+      } else if (file.path != null) {
+        source = io.File(file.path!).openRead();
+      } else {
+        throw Exception(lang == 'hu'
+            ? 'Az Android nem adott hozzáférést a térképfájlhoz.'
+            : 'Android did not provide access to the map file.');
+      }
+
+      const chunkSize = 16384;
+      final chunk = Uint8List(chunkSize);
+      var used = 0;
+      var acknowledgedBytes = 0;
+
+      Future<void> sendChunk(int length) async {
+        final frame = Uint8List(length + 6);
+        frame[0] = length & 0xFF;
+        frame[1] = (length >> 8) & 0xFF;
+        frame.setRange(2, 2 + length, chunk);
+        final crc = crc32(chunk, length);
+        frame[length + 2] = crc & 0xFF;
+        frame[length + 3] = (crc >> 8) & 0xFF;
+        frame[length + 4] = (crc >> 16) & 0xFF;
+        frame[length + 5] = (crc >> 24) & 0xFF;
+        await port!.write(frame, timeout: const Duration(seconds: 45));
+        final ack = await waitForProtocolLine(
+          (line) => line.startsWith('GPM_ACK:'),
+          const Duration(seconds: 45),
+        );
+        acknowledgedBytes = int.tryParse(ack.substring(8)) ?? acknowledgedBytes;
+        if (mounted) {
+          setState(() => usbMapUploadProgress =
+              (acknowledgedBytes / file.size).clamp(0.0, 1.0));
+        }
+      }
+
+      await for (final data in source) {
+        var offset = 0;
+        while (offset < data.length) {
+          final take = (chunkSize - used).clamp(0, data.length - offset);
+          chunk.setRange(used, used + take, data, offset);
+          used += take;
+          offset += take;
+          if (used == chunkSize) {
+            await sendChunk(used);
+            used = 0;
+          }
+        }
+      }
+      if (used > 0) await sendChunk(used);
+      if (acknowledgedBytes != file.size) {
+        throw Exception('USB transfer size mismatch: $acknowledgedBytes / ${file.size}');
+      }
+
+      await port!.write([0, 0]);
+      await waitForProtocolLine(
+        (line) => line == 'GPM_DONE',
+        const Duration(minutes: 2),
+      );
+      if (!mounted) return;
+      setState(() => usbMapUploadProgress = 1.0);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        duration: const Duration(seconds: 10),
+        content: Text(lang == 'hu'
+            ? 'A térkép USB-n átment, az ESP32 ellenőrizte és telepítette. A kijelző újraindul.'
+            : 'Map transferred over USB, validated and installed. The display is restarting.'),
+      ));
+    } catch (error) {
+      if (port != null) {
+        try { await port.writeText('GPM_CANCEL\n'); } catch (_) {}
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(lang == 'hu'
+              ? 'USB-s térképfeltöltés nem sikerült: $error'
+              : 'USB map upload failed: $error'),
+        ));
+      }
+    } finally {
+      await subscription?.cancel();
+      await port?.close();
+      if (mounted) {
+        setState(() {
+          isUsbMapUploading = false;
+          usbMapUploadProgress = 0;
+        });
+      }
+    }
+  }
+
   Future<void> _selectAndUploadFirmware() async {
     if (!otaAccessPointRequested) return;
     final picked = await FilePicker.platform.pickFiles(
