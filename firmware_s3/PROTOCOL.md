@@ -24,7 +24,7 @@ The current Android app sends a compact little-endian binary frame inside an ASC
 | 13–14 | uint16 | Heading, degrees |
 | 15 | uint8 | Bit 0 = imperial units |
 | 16 | uint8 | Route point count (0–10) |
-| 17 | uint8 | Road segment count (0–35) |
+| 17 | uint8 | Road segment count (v1/v2: 0–35; v3: 0–30 per chunk) |
 
 Version 1 and 2 frames retain the original 18-byte and 26-byte headers. Version 3 uses a 28-byte header: the v2 fields are followed by `chunkIndex` (uint8) and `chunkCount` (uint8). Route points follow the header. Each point is two signed little-endian int16 values (x, y), in display-relative pixels. Road segments follow the route points. Each segment is one style byte (0 local/service, 1 secondary/tertiary, 2 primary, 3 trunk/motorway), followed by four signed little-endian int16 values (x1, y1, x2, y2). Version 3 uses up to 30 segments per chunk and up to 90 segments per complete map frame.
 
