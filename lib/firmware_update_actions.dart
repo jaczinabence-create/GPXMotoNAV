@@ -250,6 +250,10 @@ extension _FirmwareUpdateActions on _MotoNavScreenState {
           }
         }
         if (pendingText.length > 2048) pendingText = '';
+      }, onError: (Object error) {
+        incomingLines.addLast('GPM_ERROR:USB connection lost: $error');
+        lineSignal?.complete();
+        lineSignal = null;
       });
 
       setState(() {
