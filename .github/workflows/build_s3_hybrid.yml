@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - feature/hybrid-sdmap-uk
+      - feature/phone-map-engine-v2
     paths:
       - 'firmware_s3/**'
       - 'hybrid_map/**'
