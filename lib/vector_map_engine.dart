@@ -84,8 +84,70 @@ class VectorRoadTileEngine {
     for (final tile in requested) {
       roads.addAll(_cache['$zoom/${tile.x}/${tile.y}']?.roads ?? const []);
     }
-    debugPrint('GPXMotoNAV vector map: ${requested.length} tiles, ${roads.length} road features');
-    return roads;
+    final connectedRoads = _stitchRoadFeatures(roads);
+    debugPrint('GPXMotoNAV vector map: ${requested.length} tiles, '
+        '${roads.length} tile fragments, ${connectedRoads.length} connected roads');
+    return connectedRoads;
+  }
+
+  /// Joins clipped pieces of the same OpenMapTiles feature at vector-tile
+  /// boundaries. A tile edge is not a real road junction or road endpoint.
+  static List<VectorRoadFeature> _stitchRoadFeatures(
+    List<VectorRoadFeature> roads,
+  ) {
+    final grouped = <String, List<List<LatLng>>>{};
+    final styles = <String, int>{};
+    for (final road in roads) {
+      final key = '${road.style}:${road.id}';
+      grouped.putIfAbsent(key, () => <List<LatLng>>[]).add(road.points);
+      styles[key] = road.style;
+    }
+
+    bool near(LatLng a, LatLng b) {
+      const metresPerDegree = 111320.0;
+      final meanLat = (a.latitude + b.latitude) * 0.5 * pi / 180.0;
+      final dx = (a.longitude - b.longitude) * metresPerDegree * cos(meanLat);
+      final dy = (a.latitude - b.latitude) * metresPerDegree;
+      return dx * dx + dy * dy <= 25.0;
+    }
+
+    final result = <VectorRoadFeature>[];
+    for (final entry in grouped.entries) {
+      final pending = entry.value
+          .where((line) => line.length >= 2)
+          .map((line) => List<LatLng>.of(line))
+          .toList();
+      while (pending.isNotEmpty) {
+        final chain = pending.removeAt(0);
+        var joined = true;
+        while (joined) {
+          joined = false;
+          for (var i = 0; i < pending.length; i++) {
+            final next = pending[i];
+            if (near(chain.last, next.first)) {
+              chain.addAll(next.skip(1));
+            } else if (near(chain.last, next.last)) {
+              chain.addAll(next.reversed.skip(1));
+            } else if (near(chain.first, next.last)) {
+              chain.insertAll(0, next.take(next.length - 1));
+            } else if (near(chain.first, next.first)) {
+              chain.insertAll(0, next.reversed.take(next.length - 1));
+            } else {
+              continue;
+            }
+            pending.removeAt(i);
+            joined = true;
+            break;
+          }
+        }
+        result.add(VectorRoadFeature(
+          points: chain,
+          style: styles[entry.key]!,
+          id: entry.key,
+        ));
+      }
+    }
+    return result;
   }
 
   Future<Directory> _getDiskCacheDirectory() async {
@@ -191,7 +253,6 @@ class VectorRoadTileEngine {
         if (style < 0) continue;
 
         final lines = feature.decodeLineString();
-        var partIndex = 0;
         for (final line in lines) {
           final points = <LatLng>[];
           for (final point in line) {
@@ -209,7 +270,7 @@ class VectorRoadTileEngine {
             output.add(VectorRoadFeature(
               points: simplified,
               style: style,
-              id: '${feature.id}-${partIndex++}',
+              id: '${feature.id}',
             ));
           }
         }
