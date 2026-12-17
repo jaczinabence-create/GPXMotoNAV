@@ -342,7 +342,8 @@ extension _NavigationActions on _MotoNavScreenState {
     final routeSegments = <({double ax, double ay, double bx, double by})>[];
     const double routeMarginM = 270.0;
     for (var i = 0; i < routeXY.length - 1; i++) {
-      final (ax, ay) = routeXY[i], (bx, by) = routeXY[i + 1];
+      final (ax, ay) = routeXY[i];
+      final (bx, by) = routeXY[i + 1];
       if (max(ax.abs(), bx.abs()) > routeMarginM ||
           max(ay.abs(), by.abs()) > routeMarginM) {
         // Keep long segments that cross the local window; reject only when
@@ -405,7 +406,8 @@ extension _NavigationActions on _MotoNavScreenState {
         // T-junctions often end just short of the route in vector data.
         // Accept a near endpoint only when the roads are not parallel.
         final endpointDistance = min(
-          distanceToRoute(ax, ay), distanceToRoute(bx, by));
+          pointSegmentDistance(ax, ay, route.ax, route.ay, route.bx, route.by),
+          pointSegmentDistance(bx, by, route.ax, route.ay, route.bx, route.by));
         if (endpointDistance > connectionToleranceM) continue;
         final rx = route.bx - route.ax, ry = route.by - route.ay;
         final wx = bx - ax, wy = by - ay;
