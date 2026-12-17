@@ -1,5 +1,9 @@
 part of 'main.dart';
 
+// Shared offline-map transfer limits for Wi-Fi and native USB.
+const int maxMapUploadBytes = 4000000000; // 4 GB decimal; below FAT32's 4 GiB ceiling.
+const Duration maxMapTransferDuration = Duration(hours: 4);
+
 class _ProgressMultipartRequest extends http.MultipartRequest {
   _ProgressMultipartRequest(
     super.method,
@@ -86,6 +90,9 @@ extension _FirmwareUpdateActions on _MotoNavScreenState {
             ? 'Nem .gpm térképfájlt választottál ki.'
             : 'The selected file is not a .gpm map.');
       }
+      if (file.size > maxMapUploadBytes) {
+        throw Exception(lang == 'hu' ? 'A térképfájl nagyobb 4 GB-nál.' : 'The map file exceeds 4 GB.');
+      }
       if (file.size < 64) {
         throw Exception(lang == 'hu'
             ? 'A térképfájl túl kicsi vagy üres.'
@@ -133,8 +140,9 @@ extension _FirmwareUpdateActions on _MotoNavScreenState {
         },
       );
       request.files.add(uploadPart);
-      final response = await request.send().timeout(const Duration(minutes: 15));
-      final body = await response.stream.bytesToString();
+      final transferDeadline = DateTime.now().add(maxMapTransferDuration);
+      final response = await request.send().timeout(transferDeadline.difference(DateTime.now()));
+      final body = await response.stream.bytesToString().timeout(transferDeadline.difference(DateTime.now()));
       if (response.statusCode != 200) {
         throw Exception(body.isEmpty ? 'HTTP ${response.statusCode}' : body);
       }
@@ -172,6 +180,7 @@ extension _FirmwareUpdateActions on _MotoNavScreenState {
     final incomingLines = ListQueue<String>();
     Completer<void>? lineSignal;
     String pendingText = '';
+    final transferDeadline = DateTime.now().add(maxMapTransferDuration);
 
     Future<String> nextUsbLine(Duration timeout) async {
       while (incomingLines.isEmpty) {
@@ -186,7 +195,8 @@ extension _FirmwareUpdateActions on _MotoNavScreenState {
       bool Function(String) matches,
       Duration timeout,
     ) async {
-      final deadline = DateTime.now().add(timeout);
+      var deadline = DateTime.now().add(timeout);
+      if (transferDeadline.isBefore(deadline)) deadline = transferDeadline;
       while (DateTime.now().isBefore(deadline)) {
         final remaining = deadline.difference(DateTime.now());
         final line = await nextUsbLine(remaining);
@@ -217,10 +227,17 @@ extension _FirmwareUpdateActions on _MotoNavScreenState {
       final file = picked.files.single;
       final extension = (file.extension ??
           (file.name.contains('.') ? file.name.split('.').last : '')).toLowerCase();
-      if (extension != 'gpm' || file.size < 64) {
+      if (extension != 'gpm') {
         throw Exception(lang == 'hu'
             ? 'Érvényes, legalább 64 bájtos .gpm fájlt válassz.'
             : 'Select a valid .gpm file of at least 64 bytes.');
+      }
+
+      if (file.size > maxMapUploadBytes) {
+        throw Exception(lang == 'hu' ? 'A térképfájl nagyobb 4 GB-nál.' : 'The map file exceeds 4 GB.');
+      }
+      if (file.size < 64) {
+        throw Exception(lang == 'hu' ? 'A térképfájl túl kicsi vagy üres.' : 'The map file is too small or empty.');
       }
 
       final usb = UsbSerial.instance;
@@ -297,7 +314,7 @@ extension _FirmwareUpdateActions on _MotoNavScreenState {
         await port!.write(frame);
         final ack = await waitForProtocolLine(
           (line) => line.startsWith('GPM_ACK:'),
-          const Duration(seconds: 45),
+          maxMapTransferDuration,
         );
         acknowledgedBytes = int.tryParse(ack.substring(8)) ?? acknowledgedBytes;
         if (mounted) {
@@ -306,7 +323,10 @@ extension _FirmwareUpdateActions on _MotoNavScreenState {
         }
       }
 
-      await for (final data in source) {
+      await for (final data in source.timeout(maxMapTransferDuration)) {
+        if (DateTime.now().isAfter(transferDeadline)) {
+          throw TimeoutException('USB map transfer exceeded the 4-hour limit.');
+        }
         var offset = 0;
         while (offset < data.length) {
           final take = (chunkSize - used).clamp(0, data.length - offset).toInt();
@@ -327,7 +347,7 @@ extension _FirmwareUpdateActions on _MotoNavScreenState {
       await port!.write([0, 0]);
       await waitForProtocolLine(
         (line) => line == 'GPM_DONE',
-        const Duration(minutes: 2),
+        maxMapTransferDuration,
       );
       if (!mounted) return;
       setState(() => usbMapUploadProgress = 1.0);
