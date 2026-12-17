@@ -496,9 +496,13 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
                   children: [
                     TileLayer(
                       key: ValueKey(isNightMap),
+                      // Public CARTO raster tiles: no Mapbox account/token is
+                      // required just to render the base map.
                       urlTemplate:
-                          "https://api.mapbox.com/styles/v1/mapbox/${isNightMap ? 'navigation-night-v1' : 'outdoors-v12'}/tiles/256/{z}/{x}/{y}@2x?access_token=$mapboxToken",
+                          'https://basemaps.cartocdn.com/rastertiles/${isNightMap ? 'dark_all' : 'voyager'}/{z}/{x}/{y}.png',
                       userAgentPackageName: 'com.motonav.app',
+                      maxZoom: 19,
+                      keepBuffer: 3,
                     ),
                     if (routePoints.isNotEmpty)
                       PolylineLayer(
