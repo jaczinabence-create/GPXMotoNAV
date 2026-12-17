@@ -10,12 +10,12 @@ The phone remains the GPS/navigation source; the S3 board provides display and I
 
 ## Phone → S3 navigation (binary v1)
 
-The current Android app sends a compact little-endian binary frame inside an ASCII envelope: a leading `!` followed by standard Base64. The raw frame starts with the ASCII signature `GPXN`; byte 4 is protocol version `1`. The Base64 envelope is used because the ESP32 Arduino BLE callback exposes an Arduino `String`, which must not be trusted to preserve embedded zero bytes. The Android sender caps the road list at 35 segments, so the largest raw frame is 373 bytes and the wire payload is 501 bytes, within the 509-byte ATT payload at MTU 512.
+The current Android app sends a compact little-endian binary frame inside an ASCII envelope: a leading `!` followed by standard Base64. The raw frame starts with the ASCII signature `GPXN`; byte 4 is protocol version `1`. The Base64 envelope is used because the ESP32 Arduino BLE callback exposes an Arduino `String`, which must not be trusted to preserve embedded zero bytes. Protocol v2 remains supported for older clients. Protocol v3 sends the road layer in ordered chunks of up to 30 segments per packet. Each chunk repeats the current navigation header and carries a chunk index/count; the S3 queues the writes and commits the new road layer only after every chunk arrives. The phone can send up to 90 road segments in three packets, each comfortably below the 509-byte ATT payload at MTU 512.
 
 | Offset | Type | Meaning |
 |---:|---|---|
 | 0–3 | 4 bytes | `GPXN` signature |
-| 4 | uint8 | Version = 1 |
+| 4 | uint8 | Version = 1 (legacy), 2 (GPS position), or 3 (chunked road layer) |
 | 5–6 | uint16 | Distance to next manoeuvre, metres |
 | 7 | uint8 | Turn: 0 straight, 1 left, 2 right, 3 arrive |
 | 8 | uint8 | Speed, km/h |
@@ -26,7 +26,7 @@ The current Android app sends a compact little-endian binary frame inside an ASC
 | 16 | uint8 | Route point count (0–10) |
 | 17 | uint8 | Road segment count (0–35) |
 
-Route points follow the header. Each point is two signed little-endian int16 values (x, y), in display-relative pixels. Road segments follow the route points. Each segment is one style byte (0 local/service, 1 secondary/tertiary, 2 primary, 3 trunk/motorway), followed by four signed little-endian int16 values (x1, y1, x2, y2). The firmware parser accepts up to 48 road segments for future protocol revisions.
+Version 1 and 2 frames retain the original 18-byte and 26-byte headers. Version 3 uses a 28-byte header: the v2 fields are followed by `chunkIndex` (uint8) and `chunkCount` (uint8). Route points follow the header. Each point is two signed little-endian int16 values (x, y), in display-relative pixels. Road segments follow the route points. Each segment is one style byte (0 local/service, 1 secondary/tertiary, 2 primary, 3 trunk/motorway), followed by four signed little-endian int16 values (x1, y1, x2, y2). Version 3 uses up to 30 segments per chunk and up to 90 segments per complete map frame.
 
 The legacy compact JSON keys remain accepted by the firmware for compatibility: `d`, `t`, `r`, `s`, `u`, `l`, `h`, `p`, `b`. JSON road segments use the default local-road style.
 
@@ -34,7 +34,7 @@ The legacy compact JSON keys remain accepted by the firmware for compatibility: 
 
 - Android fetches and decodes OpenFreeMap vector tiles using the OpenMapTiles schema around the current position.
 - Matching road fragments clipped at neighbouring vector-tile boundaries are stitched by source feature ID and endpoint proximity.
-- Android selects road features that approach the planned route, then sends their visible connected geometry in route-relevance order. The display receives at most 35 compact line segments per navigation update.
+- Android selects road features that approach the planned route, then sends their visible connected geometry in route-relevance order. Up to 90 compact line segments are delivered as three ordered BLE writes; the S3 buffers the chunks and swaps the road layer atomically when the full frame is present.
 - The ESP32-S3 only draws screen-space road geometry; it does not read or query a microSD map for navigation context.
 - The phone's existing temporary tile cache is only a performance cache; a separate offline-map feature is not part of this navigation design.
 - OpenMapTiles does not provide a dependable general `maxspeed` attribute. Speed-limit lookup therefore remains a separate OpenStreetMap lookup.
