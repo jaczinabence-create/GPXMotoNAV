@@ -159,20 +159,43 @@ class HybridSdRoadMap {
       }
     }
 
+    queryLat_ = lat;
+    queryLon_ = lon;
+    queryHeading_ = headingDeg;
+    queryRouteCount_ = routeCount;
+    for (uint8_t i = 0; i < routeCount; ++i) queryRoute_[i] = routePoints[i];
+    queryPreviousCount_ = previousCount;
+    memcpy(queryPreviousRoads_, previousRoads, sizeof(queryPreviousRoads_));
+    queryCandidateCount_ = uniqueCount;
+    queryIndex_ = 0;
+    previousRecordId_ = 0xFFFFFFFFUL;
     roadCount_ = 0;
-    uint32_t previousRecordId = 0xFFFFFFFFUL;
-    for (uint16_t i = 0; i < uniqueCount; ++i) {
-      const uint32_t id = candidateIds_[i];
+    queryActive_ = true;
+    return true;
+  }
+
+  bool queryBusy() const { return queryActive_; }
+
+  bool processQueryStep(uint8_t recordBudget = 2) {
+    if (!queryActive_) return false;
+    const double lat = queryLat_, lon = queryLon_;
+    const float headingDeg = queryHeading_;
+    const uint8_t routeCount = queryRouteCount_;
+    const Point2 *routePoints = queryRoute_;
+    uint8_t processed = 0;
+    while (queryIndex_ < queryCandidateCount_ && processed < recordBudget) {
+      const uint32_t id = candidateIds_[queryIndex_++];
+      ++processed;
       const uint64_t recordPos = (uint64_t)header_.recordsOffset + (uint64_t)id * 20ULL;
       if (recordPos + 20ULL > mapBytes_) continue;
       // IDs are sorted and unique. Consecutive records can be streamed without
       // another seek, reducing random-access overhead on the microSD card.
-      if (previousRecordId == 0xFFFFFFFFUL || id != previousRecordId + 1) {
+      if (previousRecordId_ == 0xFFFFFFFFUL || id != previousRecordId_ + 1) {
         if (!file_.seek((uint32_t)recordPos)) continue;
       }
       uint8_t raw[20];
       if (file_.read(raw, sizeof(raw)) != sizeof(raw)) continue;
-      previousRecordId = id;
+      previousRecordId_ = id;
       const uint8_t roadClass = min((uint8_t)3, raw[0]);
       int32_t lat1 = readI32(raw + 4), lon1 = readI32(raw + 8);
       int32_t lat2 = readI32(raw + 12), lon2 = readI32(raw + 16);
@@ -242,9 +265,11 @@ class HybridSdRoadMap {
       scores_[slot] = score;
       roads_[slot] = {(int16_t)x1, (int16_t)y1, (int16_t)x2, (int16_t)y2, roadClass};
     }
-    if (previousCount != roadCount_) return true;
+    if (queryIndex_ < queryCandidateCount_) return false;
+    queryActive_ = false;
+    if (queryPreviousCount_ != roadCount_) return true;
     for (uint8_t i = 0; i < roadCount_; ++i) {
-      const Segment2 &a = previousRoads[i];
+      const Segment2 &a = queryPreviousRoads_[i];
       const Segment2 &b = roads_[i];
       if (a.x1 != b.x1 || a.y1 != b.y1 || a.x2 != b.x2 ||
           a.y2 != b.y2 || a.style != b.style) return true;
@@ -320,6 +345,15 @@ class HybridSdRoadMap {
   Segment2 roads_[MAX_DRAW_ROADS] = {};
   float scores_[MAX_DRAW_ROADS] = {};
   uint8_t roadCount_ = 0;
+  bool queryActive_ = false;
+  double queryLat_ = 0, queryLon_ = 0;
+  float queryHeading_ = 0;
+  Point2 queryRoute_[10] = {};
+  uint8_t queryRouteCount_ = 0;
+  uint16_t queryCandidateCount_ = 0, queryIndex_ = 0;
+  uint32_t previousRecordId_ = 0xFFFFFFFFUL;
+  uint8_t queryPreviousCount_ = 0;
+  Segment2 queryPreviousRoads_[48] = {};
   bool hasLastQuery_ = false;
   double lastLat_ = 0, lastLon_ = 0;
   float lastHeading_ = 0;
