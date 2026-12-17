@@ -82,7 +82,7 @@ uint32_t otaRestartAtMs = 0;
 File mapUploadFile;
 bool mapUploadOk = false, mapUploadFinished = false;
 uint64_t mapUploadBytes = 0;
-static constexpr uint64_t MAX_MAP_UPLOAD_BYTES = 1024ULL * 1024ULL * 1024ULL;
+static constexpr uint64_t MAX_MAP_UPLOAD_BYTES = 4000000000ULL; // 4 GB decimal, FAT32-safe.
 
 // Native USB CDC map-transfer protocol. The phone sends 16 KB CRC32-framed
 // chunks and waits for an acknowledgement before sending the next chunk.
@@ -925,6 +925,7 @@ static void startOtaAccessPoint() {
     []() {
       HTTPUpload &upload = otaServer.upload();
       if (upload.status == UPLOAD_FILE_START) {
+        otaServer.client().setTimeout(4UL * 60UL * 60UL * 1000UL);
         if (mapUploadFile) mapUploadFile.close();
         SD_MMC.remove("/GPXMotoNAV-UK.gpm.tmp");
         mapUploadBytes = 0;
