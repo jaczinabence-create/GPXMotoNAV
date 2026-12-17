@@ -495,14 +495,18 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
                   ),
                   children: [
                     TileLayer(
-                      key: ValueKey(isNightMap),
-                      // Public CARTO raster tiles: no Mapbox account/token is
-                      // required just to render the base map.
+                      // OpenStreetMap standard tiles: no API key required.
+                      // Keep the visible attribution below the map.
                       urlTemplate:
-                          'https://basemaps.cartocdn.com/rastertiles/${isNightMap ? 'dark_all' : 'voyager'}/{z}/{x}/{y}.png',
+                          'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                       userAgentPackageName: 'com.motonav.app',
                       maxZoom: 19,
                       keepBuffer: 3,
+                    ),
+                    const RichAttributionWidget(
+                      attributions: [
+                        TextSourceAttribution('© OpenStreetMap contributors'),
+                      ],
                     ),
                     if (routePoints.isNotEmpty)
                       PolylineLayer(
