@@ -294,7 +294,7 @@ extension _FirmwareUpdateActions on _MotoNavScreenState {
         frame[length + 3] = (crc >> 8) & 0xFF;
         frame[length + 4] = (crc >> 16) & 0xFF;
         frame[length + 5] = (crc >> 24) & 0xFF;
-        await port!.write(frame, timeout: const Duration(seconds: 45));
+        await port!.write(frame);
         final ack = await waitForProtocolLine(
           (line) => line.startsWith('GPM_ACK:'),
           const Duration(seconds: 45),
