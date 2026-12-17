@@ -29,6 +29,56 @@ extension _FirmwareUpdateActions on _MotoNavScreenState {
     }
   }
 
+  Future<void> _selectAndUploadMap() async {
+    if (!otaAccessPointRequested) return;
+    final picked = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const ['gpm'],
+      withData: false,
+    );
+    if (picked == null || picked.files.isEmpty) return;
+    final file = picked.files.single;
+    final path = file.path;
+    if (path == null || file.size < 64) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(lang == 'hu'
+            ? 'Nem sikerült megnyitni a térképfájlt.'
+            : 'Could not open the map file.'),
+      ));
+      return;
+    }
+    setState(() => isFirmwareUploading = true);
+    try {
+      final request = http.MultipartRequest(
+        'POST', Uri.parse('http://192.168.4.1/map-upload'));
+      request.files.add(await http.MultipartFile.fromPath(
+        'map', path, filename: 'GPXMotoNAV-UK.gpm'));
+      final response = await request.send().timeout(const Duration(minutes: 15));
+      final body = await response.stream.bytesToString();
+      if (response.statusCode != 200) {
+        throw Exception(body.isEmpty ? 'HTTP ${response.statusCode}' : body);
+      }
+      if (!mounted) return;
+      setState(() => otaAccessPointRequested = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        duration: const Duration(seconds: 8),
+        content: Text(lang == 'hu'
+            ? 'A térkép feltöltése sikerült. A kijelző újraindul, és az új térképet tölti be.'
+            : 'Map uploaded. The display is restarting and will load the new map.'),
+      ));
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(lang == 'hu'
+            ? 'A térképfeltöltés nem sikerült: $error'
+            : 'Map upload failed: $error'),
+      ));
+    } finally {
+      if (mounted) setState(() => isFirmwareUploading = false);
+    }
+  }
+
   Future<void> _selectAndUploadFirmware() async {
     if (!otaAccessPointRequested) return;
     final picked = await FilePicker.platform.pickFiles(
