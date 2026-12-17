@@ -338,6 +338,19 @@ extension _SettingsActions on _MotoNavScreenState {
                         ? (isHu ? 'Firmware feltöltése...' : 'Uploading firmware...')
                         : (isHu ? 'Firmware .bin kiválasztása és feltöltése' : 'Select and upload firmware .bin')),
                   )),
+                  const SizedBox(height: 12),
+                  SizedBox(width: double.infinity, child: OutlinedButton.icon(
+                    onPressed: isFirmwareUploading ? null : _selectAndUploadMap,
+                    icon: const Icon(Icons.map_outlined),
+                    label: Text(isHu
+                        ? 'UK offline térkép (.gpm) feltöltése'
+                        : 'Upload UK offline map (.gpm)'),
+                  )),
+                  const SizedBox(height: 5),
+                  Text(isHu
+                      ? 'A térképcsomagból a GPXMotoNAV-UK.gpm fájlt válaszd ki. A feltöltés után a kijelző ellenőrzi, majd újraindul.'
+                      : 'Select GPXMotoNAV-UK.gpm from the map package. The display validates it and restarts after upload.',
+                    style: const TextStyle(color: Colors.white54, fontSize: 11)),
                   const SizedBox(height: 6),
                   Text(isHu
                       ? 'A GitHub Actions firmware ZIP-ből a GPXMotoNAV_S3.ino.bin fájlt válaszd ki, ne a merged fájlt.'
