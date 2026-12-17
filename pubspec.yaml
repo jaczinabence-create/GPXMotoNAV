@@ -21,7 +21,6 @@ dependencies:
   shared_preferences: ^2.3.2
   vector_tile: ^2.0.1
   path_provider: ^2.1.5
-  usb_serial_next: ^0.2.1
 
 dependency_overrides:
   # Keep the Android lifecycle plugin compatible with the generated API 34 library module.
