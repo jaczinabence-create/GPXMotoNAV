@@ -1,8 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
-import 'dart:io' as io;
-import 'dart:collection';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -14,7 +12,6 @@ import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:usb_serial_next/usb_serial_next.dart';
 import 'vector_map_engine.dart';
 import 'startup_screen.dart';
 import 'racing_ui.dart';
@@ -206,10 +203,6 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
   bool isConnecting = false;
   bool otaAccessPointRequested = false;
   bool isFirmwareUploading = false;
-  bool isMapUploading = false;
-  double mapUploadProgress = 0.0;
-  bool isUsbMapUploading = false;
-  double usbMapUploadProgress = 0.0;
   int simIndex = 0;
 
   static const Map<String, Map<String, String>> _strings = {
@@ -833,4 +826,3 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     );
   }
 }
-// Offline map manager action is implemented in firmware_update_actions.dart.
