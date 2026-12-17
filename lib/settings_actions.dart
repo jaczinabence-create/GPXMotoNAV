@@ -338,94 +338,11 @@ extension _SettingsActions on _MotoNavScreenState {
                         ? (isHu ? 'Firmware feltöltése...' : 'Uploading firmware...')
                         : (isHu ? 'Firmware .bin kiválasztása és feltöltése' : 'Select and upload firmware .bin')),
                   )),
-                  const SizedBox(height: 12),
-                  SizedBox(width: double.infinity, child: OutlinedButton.icon(
-                    onPressed: isFirmwareUploading ? null : _selectAndUploadMap,
-                    icon: const Icon(Icons.map_outlined),
-                    label: Text(isHu
-                        ? 'UK offline térkép (.gpm) feltöltése'
-                        : 'Upload UK offline map (.gpm)'),
-                  )),
-                  if (isMapUploading) ...[
-                    const SizedBox(height: 12),
-                    Row(children: [
-                      Expanded(child: Text(
-                        mapUploadProgress >= 1.0
-                            ? (isHu ? 'Fájl elküldve – ESP32 ellenőrzi...' : 'File sent – ESP32 is validating...')
-                            : (isHu ? 'Térkép feltöltése' : 'Uploading map'),
-                        style: const TextStyle(color: Colors.white70, fontSize: 12),
-                      )),
-                      Text('${(mapUploadProgress * 100).round()}%',
-                        style: const TextStyle(color: Color(0xFFD4AF37),
-                          fontSize: 13, fontWeight: FontWeight.bold)),
-                    ]),
-                    const SizedBox(height: 7),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(6),
-                      child: LinearProgressIndicator(
-                        value: mapUploadProgress,
-                        minHeight: 8,
-                        backgroundColor: Colors.white12,
-                        valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFFD4AF37)),
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 5),
-                  Text(isHu
-                      ? 'A térképcsomagból a GPXMotoNAV-UK.gpm fájlt válaszd ki. A feltöltés után a kijelző ellenőrzi, majd újraindul.'
-                      : 'Select GPXMotoNAV-UK.gpm from the map package. The display validates it and restarts after upload.',
-                    style: const TextStyle(color: Colors.white54, fontSize: 11)),
                   const SizedBox(height: 6),
                   Text(isHu
                       ? 'A GitHub Actions firmware ZIP-ből a GPXMotoNAV_S3.ino.bin fájlt válaszd ki, ne a merged fájlt.'
                       : 'From the GitHub Actions firmware ZIP, select GPXMotoNAV_S3.ino.bin, not the merged image.',
                     style: const TextStyle(color: Colors.white54, fontSize: 11)),
-                ],
-              ]),
-            ),
-          ),
-          const SizedBox(height: 14),
-          Card(
-            color: racingPanel,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16),
-                side: const BorderSide(color: racingBorder)),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  const Icon(Icons.usb_rounded, color: Color(0xFFD4AF37)),
-                  const SizedBox(width: 10),
-                  Text(isHu ? 'Offline térkép USB-kábellel' : 'Offline map over USB cable',
-                    style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold)),
-                ]),
-                const SizedBox(height: 8),
-                Text(isHu
-                    ? 'Közvetlen USB-C adatkapcsolat az ESP32-S3 és a telefon között. Nagy térképfájlokhoz ajánlott; a Wi-Fi-s feltöltés ettől függetlenül megmarad.'
-                    : 'Direct USB-C data connection between the phone and ESP32-S3. Recommended for large map files; Wi-Fi upload remains available too.',
-                  style: const TextStyle(color: Colors.white60, fontSize: 12)),
-                const SizedBox(height: 12),
-                SizedBox(width: double.infinity, child: OutlinedButton.icon(
-                  onPressed: isUsbMapUploading ? null : _selectAndUploadMapUsb,
-                  icon: isUsbMapUploading
-                      ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Icon(Icons.usb_rounded),
-                  label: Text(isUsbMapUploading
-                      ? (isHu ? 'USB-s térképfeltöltés...' : 'Uploading map over USB...')
-                      : (isHu ? 'Térkép kiválasztása és küldése USB-n' : 'Select map and send over USB')),
-                )),
-                if (isUsbMapUploading) ...[
-                  const SizedBox(height: 10),
-                  Row(children: [
-                    Expanded(child: Text(isHu ? 'ESP32 által visszaigazolt írás' : 'Bytes acknowledged by ESP32',
-                      style: const TextStyle(color: Colors.white70, fontSize: 12))),
-                    Text('${(usbMapUploadProgress * 100).round()}%',
-                      style: const TextStyle(color: Color(0xFFD4AF37), fontWeight: FontWeight.bold)),
-                  ]),
-                  const SizedBox(height: 7),
-                  ClipRRect(borderRadius: BorderRadius.circular(6),
-                    child: LinearProgressIndicator(value: usbMapUploadProgress, minHeight: 8,
-                      backgroundColor: Colors.white12,
-                      valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFFD4AF37)))),
                 ],
               ]),
             ),
