@@ -273,6 +273,8 @@ jobs:
 
       - name: Build Android APK (retry transient Maven rate limits)
         shell: bash
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           for attempt in 1 2 3; do
             echo "Android release build attempt $attempt/3"
