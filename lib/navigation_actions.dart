@@ -431,19 +431,17 @@ extension _NavigationActions on _MotoNavScreenState {
         projected.add(project(point));
       }
 
-      final visibleSegments = <({double routeDistance, List<int> segment})>[];
+      final visibleSegments = <({int index, double routeDistance, List<int> segment})>[];
       var minRouteDistance = double.infinity;
       var minRiderDistance = double.infinity;
-      var closestSegmentIndex = 0;
+      var closestVisibleIndex = 0;
+      var closestVisibleDistance = double.infinity;
       for (var i = 0; i < way.points.length - 1; i++) {
         final (ax, ay) = local[i];
         final (bx, by) = local[i + 1];
         final routeDistance = distanceToRoute(ax, ay, bx, by);
         final riderDistance = pointSegmentDistance(0, 0, ax, ay, bx, by);
-        if (routeDistance < minRouteDistance) {
-          minRouteDistance = routeDistance;
-          closestSegmentIndex = i;
-        }
+        minRouteDistance = min(minRouteDistance, routeDistance);
         minRiderDistance = min(minRiderDistance, riderDistance);
 
         final a = projected[i], b = projected[i + 1];
@@ -451,7 +449,12 @@ extension _NavigationActions on _MotoNavScreenState {
         if (line == null) continue;
         final dx = line[2] - line[0], dy = line[3] - line[1];
         if (dx * dx + dy * dy < 5.0) continue;
+        if (routeDistance < closestVisibleDistance) {
+          closestVisibleDistance = routeDistance;
+          closestVisibleIndex = visibleSegments.length;
+        }
         visibleSegments.add((
+          index: i,
           routeDistance: routeDistance,
           segment: [
             way.style,
@@ -462,22 +465,19 @@ extension _NavigationActions on _MotoNavScreenState {
       }
 
       // Keep only roads that genuinely meet or approach the planned route.
-      // Once selected, retain a contiguous run around the closest point so a
-      // junction, roundabout arm or slip road is drawn as a connected shape.
+      // Once selected, retain a contiguous run around the closest visible
+      // point so junctions, roundabout arms and slip roads stay connected.
       if (minRouteDistance > 48.0 || visibleSegments.isEmpty) continue;
-      visibleSegments.sort((a, b) => a.routeDistance.compareTo(b.routeDistance));
+      final maxRoadSegments = 8;
+      final start = max(0, min(
+        closestVisibleIndex - maxRoadSegments ~/ 2,
+        visibleSegments.length - maxRoadSegments,
+      ));
       final selectedForRoad = visibleSegments
-          .take(8)
+          .skip(start)
+          .take(maxRoadSegments)
           .map((entry) => entry.segment)
           .toList();
-
-      // Restore source geometry order after choosing the most relevant
-      // nearby pieces. The source feature's point sequence is kept intact.
-      selectedForRoad.sort((a, b) {
-        final ai = visibleSegments.indexWhere((entry) => identical(entry.segment, a));
-        final bi = visibleSegments.indexWhere((entry) => identical(entry.segment, b));
-        return ai.compareTo(bi);
-      });
       if (selectedForRoad.isEmpty) continue;
       featureCandidates.add((
         score: minRouteDistance * 2.0 + minRiderDistance - way.style * 8.0,
