@@ -367,7 +367,6 @@ extension _SettingsActions on _MotoNavScreenState {
             ),
           ),
           const SizedBox(height: 14),
-          const SizedBox(height: 14),
           Card(
             color: racingPanel,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16),
