@@ -77,6 +77,13 @@ bool otaUploadOk = false, otaUploadFinished = false;
 bool otaRestartPending = false;
 uint32_t otaRestartAtMs = 0;
 
+// Offline map upload is separate from firmware OTA and always stages to a
+// temporary SD file before replacing the active map.
+File mapUploadFile;
+bool mapUploadOk = false, mapUploadFinished = false;
+uint32_t mapUploadBytes = 0;
+static constexpr uint32_t MAX_MAP_UPLOAD_BYTES = 512UL * 1024UL * 1024UL;
+
 enum Page : uint8_t { PAGE_NAV = 0, PAGE_TELEMETRY = 1, PAGE_CALIBRATION = 2 };
 Page currentPage = PAGE_NAV;
 
@@ -711,6 +718,98 @@ static void startOtaAccessPoint() {
         otaUploadOk = false;
         otaUploadFinished = false;
         Serial.println("OTA upload aborted");
+      }
+    }
+  );
+  otaServer.on("/map-upload", HTTP_POST,
+    []() {
+      const bool success = mapUploadOk && mapUploadFinished;
+      otaServer.sendHeader("Connection", "close");
+      otaServer.send(success ? 200 : 400, "text/plain",
+                     success ? "Map installed. Device restarting."
+                             : "Map upload or validation failed.");
+      if (success) {
+        otaRestartPending = true;
+        otaRestartAtMs = millis();
+      }
+    },
+    []() {
+      HTTPUpload &upload = otaServer.upload();
+      if (upload.status == UPLOAD_FILE_START) {
+        if (mapUploadFile) mapUploadFile.close();
+        SD_MMC.remove("/GPXMotoNAV-UK.gpm.tmp");
+        mapUploadBytes = 0;
+        mapUploadFinished = false;
+        mapUploadOk = SD_MMC.cardType() != CARD_NONE;
+        if (mapUploadOk) {
+          mapUploadFile = SD_MMC.open("/GPXMotoNAV-UK.gpm.tmp", FILE_WRITE);
+          mapUploadOk = (bool)mapUploadFile;
+        }
+      } else if (upload.status == UPLOAD_FILE_WRITE) {
+        if (mapUploadOk) {
+          if (mapUploadBytes + upload.currentSize > MAX_MAP_UPLOAD_BYTES ||
+              mapUploadFile.write(upload.buf, upload.currentSize) != upload.currentSize) {
+            mapUploadOk = false;
+            mapUploadFile.close();
+            SD_MMC.remove("/GPXMotoNAV-UK.gpm.tmp");
+          } else {
+            mapUploadBytes += upload.currentSize;
+          }
+        }
+      } else if (upload.status == UPLOAD_FILE_END) {
+        if (mapUploadFile) { mapUploadFile.flush(); mapUploadFile.close(); }
+        File check = SD_MMC.open("/GPXMotoNAV-UK.gpm.tmp", FILE_READ);
+        uint8_t h[64] = {0};
+        bool valid = mapUploadOk && check && mapUploadBytes >= 64 &&
+                     check.size() == mapUploadBytes &&
+                     check.read(h, sizeof(h)) == sizeof(h) &&
+                     memcmp(h, "GPMUKMAP", 8) == 0 &&
+                     h[8] == 1 && h[9] == 0 && h[10] == 64 && h[11] == 0;
+        if (valid) {
+          auto u16 = [](const uint8_t *p) -> uint16_t {
+            return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
+          };
+          auto u32 = [](const uint8_t *p) -> uint32_t {
+            return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+                   ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+          };
+          float bounds[4];
+          memcpy(bounds, h + 12, sizeof(bounds));
+          const uint64_t cells = (uint64_t)u16(h + 26) * u16(h + 28);
+          const uint64_t refsOffset = u32(h + 40);
+          const uint64_t recordsOffset = u32(h + 44);
+          const uint64_t expectedRefs = 64ULL + cells * 8ULL;
+          const uint64_t expectedRecords = refsOffset + (uint64_t)u32(h + 36) * 4ULL;
+          const uint64_t expectedSize = recordsOffset + (uint64_t)u32(h + 32) * 20ULL;
+          valid = u16(h + 24) == 10 && cells > 0 && cells <= 2000000ULL &&
+                  isfinite(bounds[0]) && isfinite(bounds[1]) &&
+                  isfinite(bounds[2]) && isfinite(bounds[3]) &&
+                  bounds[0] < bounds[1] && bounds[2] < bounds[3] &&
+                  refsOffset == expectedRefs && recordsOffset == expectedRecords &&
+                  expectedSize == mapUploadBytes;
+        }
+        if (check) check.close();
+        if (valid) {
+          SD_MMC.remove("/GPXMotoNAV-UK.gpm.bak");
+          const bool hadOld = SD_MMC.exists("/GPXMotoNAV-UK.gpm");
+          if (!hadOld || SD_MMC.rename("/GPXMotoNAV-UK.gpm", "/GPXMotoNAV-UK.gpm.bak")) {
+            if (SD_MMC.rename("/GPXMotoNAV-UK.gpm.tmp", "/GPXMotoNAV-UK.gpm")) {
+              SD_MMC.remove("/GPXMotoNAV-UK.gpm.bak");
+              mapUploadFinished = true;
+            } else if (hadOld) {
+              SD_MMC.rename("/GPXMotoNAV-UK.gpm.bak", "/GPXMotoNAV-UK.gpm");
+            }
+          }
+        }
+        if (!mapUploadFinished) {
+          SD_MMC.remove("/GPXMotoNAV-UK.gpm.tmp");
+          mapUploadOk = false;
+        }
+      } else if (upload.status == UPLOAD_FILE_ABORTED) {
+        if (mapUploadFile) mapUploadFile.close();
+        SD_MMC.remove("/GPXMotoNAV-UK.gpm.tmp");
+        mapUploadOk = false;
+        mapUploadFinished = false;
       }
     }
   );
