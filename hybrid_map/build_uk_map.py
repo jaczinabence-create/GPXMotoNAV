@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Build a compact, spatially indexed GPXMotoNAV road map from an OSM PBF.
 
+Full UK build trigger marker.
+
 The ESP32 reads only nearby grid cells; it never parses PBF or loads the UK map
 into RAM. Format is little-endian and documented in README.md.
 """
