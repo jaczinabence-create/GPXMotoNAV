@@ -431,35 +431,57 @@ extension _NavigationActions on _MotoNavScreenState {
         projected.add(project(point));
       }
 
-      final segments = <List<int>>[];
+      final visibleSegments = <({double routeDistance, List<int> segment})>[];
       var minRouteDistance = double.infinity;
       var minRiderDistance = double.infinity;
+      var closestSegmentIndex = 0;
       for (var i = 0; i < way.points.length - 1; i++) {
         final (ax, ay) = local[i];
         final (bx, by) = local[i + 1];
         final routeDistance = distanceToRoute(ax, ay, bx, by);
-        minRouteDistance = min(minRouteDistance, routeDistance);
         final riderDistance = pointSegmentDistance(0, 0, ax, ay, bx, by);
+        if (routeDistance < minRouteDistance) {
+          minRouteDistance = routeDistance;
+          closestSegmentIndex = i;
+        }
         minRiderDistance = min(minRiderDistance, riderDistance);
 
-        // A small tolerance includes junction approaches and parallel
-        // connector streets, while excluding unrelated neighbourhood roads.
-        if (routeDistance > 32.0) continue;
         final a = projected[i], b = projected[i + 1];
         final line = clip(a[0], a[1], b[0], b[1]);
         if (line == null) continue;
         final dx = line[2] - line[0], dy = line[3] - line[1];
         if (dx * dx + dy * dy < 5.0) continue;
-        segments.add([
-          way.style,
-          line[0].round(), line[1].round(),
-          line[2].round(), line[3].round(),
-        ]);
+        visibleSegments.add((
+          routeDistance: routeDistance,
+          segment: [
+            way.style,
+            line[0].round(), line[1].round(),
+            line[2].round(), line[3].round(),
+          ],
+        ));
       }
-      if (segments.isEmpty) continue;
+
+      // Keep only roads that genuinely meet or approach the planned route.
+      // Once selected, retain a contiguous run around the closest point so a
+      // junction, roundabout arm or slip road is drawn as a connected shape.
+      if (minRouteDistance > 48.0 || visibleSegments.isEmpty) continue;
+      visibleSegments.sort((a, b) => a.routeDistance.compareTo(b.routeDistance));
+      final selectedForRoad = visibleSegments
+          .take(8)
+          .map((entry) => entry.segment)
+          .toList();
+
+      // Restore source geometry order after choosing the most relevant
+      // nearby pieces. The source feature's point sequence is kept intact.
+      selectedForRoad.sort((a, b) {
+        final ai = visibleSegments.indexWhere((entry) => identical(entry.segment, a));
+        final bi = visibleSegments.indexWhere((entry) => identical(entry.segment, b));
+        return ai.compareTo(bi);
+      });
+      if (selectedForRoad.isEmpty) continue;
       featureCandidates.add((
-        score: minRiderDistance + minRouteDistance * 2.0 - way.style * 12.0,
-        segments: segments,
+        score: minRouteDistance * 2.0 + minRiderDistance - way.style * 8.0,
+        segments: selectedForRoad,
       ));
     }
 
