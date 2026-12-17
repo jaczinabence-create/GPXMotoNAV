@@ -1,4 +1,5 @@
 # Refresh build trigger: latest Hybrid Android APK verification.
+# Phone Map Engine V2 branch uses the same signed release pipeline.
 name: Build GPXMotoNav Android APK - HYBRID SD MAP UK
 
 on:
