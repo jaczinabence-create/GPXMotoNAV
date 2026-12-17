@@ -1,4 +1,5 @@
 name: Build GPXMotoNAV S3 firmware
+# Builds the phone-map-engine V2 firmware for the Waveshare S3 board.
 
 on:
   push:
