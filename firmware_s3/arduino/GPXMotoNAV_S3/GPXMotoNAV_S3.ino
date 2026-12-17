@@ -764,7 +764,7 @@ static void handleUsbMapTransfer() {
   while (Serial.available() > 0) {
     if (!usbMapReceiving) {
       const char c = (char)Serial.read();
-      if (c == '\\n' || c == '\\r') {
+      if (c == '\n' || c == '\r') {
         usbMapCommand[usbMapCommandLength] = 0;
         if (strncmp(usbMapCommand, "GPM_BEGIN:", 10) == 0) {
           const uint64_t requested = strtoull(usbMapCommand + 10, nullptr, 10);
@@ -852,7 +852,7 @@ static void handleUsbMapTransfer() {
         return;
       }
       mapUploadBytes += usbMapChunkLength;
-      Serial.printf("GPM_ACK:%llu\\n", (unsigned long long)mapUploadBytes);
+      Serial.printf("GPM_ACK:%llu\n", (unsigned long long)mapUploadBytes);
       usbMapCrcRead = 0;
       usbMapChunkLength = usbMapChunkRead = 0;
       usbMapState = USB_MAP_LENGTH;
