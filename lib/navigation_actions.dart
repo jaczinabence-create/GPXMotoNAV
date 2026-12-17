@@ -477,7 +477,8 @@ extension _NavigationActions on _MotoNavScreenState {
       var closestJunctionRiderDistance = double.infinity;
 
       for (var i = 0; i < way.points.length - 1; i++) {
-        final (ax, ay) = local[i], (bx, by) = local[i + 1];
+        final (ax, ay) = local[i];
+        final (bx, by) = local[i + 1];
         final riderDistance = pointSegmentDistance(0, 0, ax, ay, bx, by);
         if (connectedSegment(ax, ay, bx, by)) {
           isConnected = true;
@@ -554,5 +555,4 @@ extension _NavigationActions on _MotoNavScreenState {
     }
     return selected;
   }
-}
 }
