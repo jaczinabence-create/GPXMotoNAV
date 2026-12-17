@@ -818,3 +818,4 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     );
   }
 }
+// Offline map manager action is implemented in firmware_update_actions.dart.
