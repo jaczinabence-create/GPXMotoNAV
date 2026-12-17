@@ -12,7 +12,6 @@
 #include <WiFi.h>
 #include <WebServer.h>
 #include <Update.h>
-#include <SD_MMC.h>
 #include "Arduino_GFX_Library.h"
 #include "pin_config.h"
 #include "SensorQMI8658.hpp"
@@ -77,38 +76,11 @@ bool otaUploadOk = false, otaUploadFinished = false;
 bool otaRestartPending = false;
 uint32_t otaRestartAtMs = 0;
 
-// Offline map upload is separate from firmware OTA and always stages to a
-// temporary SD file before replacing the active map.
-File mapUploadFile;
-bool mapUploadOk = false, mapUploadFinished = false;
-uint64_t mapUploadBytes = 0;
-static constexpr uint64_t MAX_MAP_UPLOAD_BYTES = 4000000000ULL; // 4 GB decimal, FAT32-safe.
-
-// Native USB CDC map-transfer protocol. The phone sends 16 KB CRC32-framed
-// chunks and waits for an acknowledgement before sending the next chunk.
-enum UsbMapState : uint8_t { USB_MAP_IDLE, USB_MAP_LENGTH, USB_MAP_PAYLOAD, USB_MAP_CRC };
-UsbMapState usbMapState = USB_MAP_IDLE;
-char usbMapCommand[48] = {0};
-uint8_t usbMapCommandLength = 0;
-uint8_t usbMapLengthBytes[2] = {0};
-uint8_t usbMapLengthRead = 0;
-uint8_t usbMapCrcBytes[4] = {0};
-uint8_t usbMapCrcRead = 0;
-uint16_t usbMapChunkLength = 0;
-uint16_t usbMapChunkRead = 0;
-uint8_t usbMapChunk[16384];
-uint64_t usbMapExpectedBytes = 0;
-bool usbMapReceiving = false;
-
 enum Page : uint8_t { PAGE_NAV = 0, PAGE_TELEMETRY = 1, PAGE_CALIBRATION = 2 };
 Page currentPage = PAGE_NAV;
 
 struct Point2 { int16_t x, y; };
 struct Segment2 { int16_t x1, y1, x2, y2; uint8_t style = 0; };
-#include "hybrid_sd_map.h"
-HybridSdRoadMap sdRoadMap;
-uint32_t lastSdRoadQueryMs = 0;
-uint32_t sdQueryStartedMs = 0;
 struct NavState {
   int distanceM = 0, turnType = 0, speedKmh = 0, speedLimitKmh = -1;
   float remainingKm = 0, heading = 0;
@@ -341,7 +313,6 @@ static void drawNavigation() {
   // subdued so the active route remains the unmistakable visual priority.
   // Phone-owned map context: Android selects and projects the connected
   // roads. The S3 only draws this compact screen-space geometry. A legacy
-  // microSD map, if present, must not replace the live phone road selection.
   for (uint8_t i=0;i<nav.roadCount;i++) {
     const auto &s=nav.roads[i];
     const uint16_t roadColor = s.style >= 3 ? 0x6B4D :
@@ -430,9 +401,7 @@ static void drawTelemetry() {
   centered("DEGREES",285,1,MUTED);
   gfx->setTextColor(motion.online?GREEN:RED); gfx->setTextSize(1);
   centered(motion.online?(calibrationValid?"CALIBRATED":"NOT CALIBRATED"):"IMU NOT DETECTED",345,1,motion.online?GREEN:RED);
-  const char *mapStatus = !sdRoadMap.cardOnline() ? "SD CARD NOT MOUNTED" :
-      (sdRoadMap.mapValid() ? "UK OFFLINE MAP READY" : "UK MAP NOT FOUND / INVALID");
-  centered(mapStatus,390,1,sdRoadMap.mapValid()?GREEN:(sdRoadMap.cardOnline()?RED:MUTED));
+  centered("MAP DATA FROM PHONE",390,1,GREEN);
  }
 static void drawCalibration() {
   gfx->fillScreen(BLACK);
@@ -737,178 +706,6 @@ static uint16_t decodeBase64(
 }
 
 
-static uint32_t gpmCrc32(const uint8_t *data, size_t length) {
-  uint32_t crc = 0xFFFFFFFFUL;
-  for (size_t i = 0; i < length; ++i) {
-    crc ^= data[i];
-    for (uint8_t bit = 0; bit < 8; ++bit)
-      crc = (crc >> 1) ^ (0xEDB88320UL & (-(int32_t)(crc & 1)));
-  }
-  return ~crc;
-}
-
-static bool finalizeMapUpload() {
-  if (mapUploadFile) { mapUploadFile.flush(); mapUploadFile.close(); }
-  File check = SD_MMC.open("/GPXMotoNAV-UK.gpm.tmp", FILE_READ);
-  uint8_t h[64] = {0};
-  bool valid = mapUploadOk && check && mapUploadBytes >= 64 &&
-               check.size() == mapUploadBytes &&
-               check.read(h, sizeof(h)) == sizeof(h) &&
-               memcmp(h, "GPMUKMAP", 8) == 0 &&
-               h[8] == 1 && h[9] == 0 && h[10] == 64 && h[11] == 0;
-  if (valid) {
-    auto u16 = [](const uint8_t *p) -> uint16_t {
-      return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
-    };
-    auto u32 = [](const uint8_t *p) -> uint32_t {
-      return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
-             ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
-    };
-    float bounds[4];
-    memcpy(bounds, h + 12, sizeof(bounds));
-    const uint64_t cells = (uint64_t)u16(h + 30) * u16(h + 32);
-    const uint64_t refsOffset = u32(h + 42);
-    const uint64_t recordsOffset = u32(h + 46);
-    const uint64_t expectedRefs = 64ULL + cells * 8ULL;
-    const uint64_t expectedRecords = refsOffset + (uint64_t)u32(h + 38) * 4ULL;
-    const uint64_t expectedSize = recordsOffset + (uint64_t)u32(h + 34) * 20ULL;
-    valid = u16(h + 28) == 10 && cells > 0 && cells <= 2000000ULL &&
-            isfinite(bounds[0]) && isfinite(bounds[1]) &&
-            isfinite(bounds[2]) && isfinite(bounds[3]) &&
-            bounds[0] < bounds[1] && bounds[2] < bounds[3] &&
-            refsOffset == expectedRefs && recordsOffset == expectedRecords &&
-            expectedSize == mapUploadBytes;
-  }
-  if (check) check.close();
-  if (valid) {
-    SD_MMC.remove("/GPXMotoNAV-UK.gpm.bak");
-    const bool hadOld = SD_MMC.exists("/GPXMotoNAV-UK.gpm");
-    if (!hadOld || SD_MMC.rename("/GPXMotoNAV-UK.gpm", "/GPXMotoNAV-UK.gpm.bak")) {
-      if (SD_MMC.rename("/GPXMotoNAV-UK.gpm.tmp", "/GPXMotoNAV-UK.gpm")) {
-        SD_MMC.remove("/GPXMotoNAV-UK.gpm.bak");
-        mapUploadFinished = true;
-      } else if (hadOld) {
-        SD_MMC.rename("/GPXMotoNAV-UK.gpm.bak", "/GPXMotoNAV-UK.gpm");
-      }
-    }
-  }
-  if (!mapUploadFinished) {
-    SD_MMC.remove("/GPXMotoNAV-UK.gpm.tmp");
-    mapUploadOk = false;
-  }
-  return mapUploadFinished;
-}
-
-static void resetUsbMapTransfer(bool removeTemp) {
-  if (mapUploadFile) mapUploadFile.close();
-  if (removeTemp) SD_MMC.remove("/GPXMotoNAV-UK.gpm.tmp");
-  usbMapReceiving = false;
-  usbMapState = USB_MAP_IDLE;
-  usbMapCommandLength = 0;
-  usbMapLengthRead = usbMapCrcRead = 0;
-  usbMapChunkLength = usbMapChunkRead = 0;
-}
-
-static void handleUsbMapTransfer() {
-  while (Serial.available() > 0) {
-    if (!usbMapReceiving) {
-      const char c = (char)Serial.read();
-      if (c == '\n' || c == '\r') {
-        usbMapCommand[usbMapCommandLength] = 0;
-        if (strncmp(usbMapCommand, "GPM_BEGIN:", 10) == 0) {
-          const uint64_t requested = strtoull(usbMapCommand + 10, nullptr, 10);
-          const uint64_t freeBytes = SD_MMC.totalBytes() > SD_MMC.usedBytes()
-              ? SD_MMC.totalBytes() - SD_MMC.usedBytes() : 0;
-          mapUploadBytes = 0;
-          mapUploadFinished = false;
-          mapUploadOk = SD_MMC.cardType() != CARD_NONE &&
-                        requested >= 64 && requested <= MAX_MAP_UPLOAD_BYTES &&
-                        freeBytes >= requested + 1024ULL * 1024ULL;
-          if (mapUploadOk) {
-            SD_MMC.remove("/GPXMotoNAV-UK.gpm.tmp");
-            mapUploadFile = SD_MMC.open("/GPXMotoNAV-UK.gpm.tmp", FILE_WRITE);
-            mapUploadOk = (bool)mapUploadFile;
-          }
-          if (mapUploadOk) {
-            usbMapExpectedBytes = requested;
-            usbMapReceiving = true;
-            usbMapState = USB_MAP_LENGTH;
-            Serial.println("GPM_READY");
-          } else {
-            Serial.println("GPM_ERROR:SD card, free space, or map size check failed");
-          }
-        } else if (strcmp(usbMapCommand, "GPM_CANCEL") == 0) {
-          resetUsbMapTransfer(true);
-          Serial.println("GPM_CANCELLED");
-        }
-        usbMapCommandLength = 0;
-      } else if (usbMapCommandLength < sizeof(usbMapCommand) - 1) {
-        usbMapCommand[usbMapCommandLength++] = c;
-      } else {
-        usbMapCommandLength = 0;
-      }
-      continue;
-    }
-
-    if (usbMapState == USB_MAP_LENGTH) {
-      while (Serial.available() && usbMapLengthRead < 2)
-        usbMapLengthBytes[usbMapLengthRead++] = (uint8_t)Serial.read();
-      if (usbMapLengthRead < 2) return;
-      usbMapChunkLength = (uint16_t)usbMapLengthBytes[0] |
-                          ((uint16_t)usbMapLengthBytes[1] << 8);
-      usbMapLengthRead = 0;
-      if (usbMapChunkLength == 0) {
-        const bool sizeMatches = mapUploadBytes == usbMapExpectedBytes;
-        const bool success = sizeMatches && finalizeMapUpload();
-        usbMapReceiving = false;
-        usbMapState = USB_MAP_IDLE;
-        Serial.println(success ? "GPM_DONE" : "GPM_ERROR:map validation failed");
-        if (success) { otaRestartPending = true; otaRestartAtMs = millis(); }
-        else SD_MMC.remove("/GPXMotoNAV-UK.gpm.tmp");
-        return;
-      }
-      if (usbMapChunkLength > sizeof(usbMapChunk) ||
-          mapUploadBytes + usbMapChunkLength > usbMapExpectedBytes) {
-        resetUsbMapTransfer(true);
-        Serial.println("GPM_ERROR:invalid chunk length");
-        return;
-      }
-      usbMapChunkRead = 0;
-      usbMapState = USB_MAP_PAYLOAD;
-    }
-
-    if (usbMapState == USB_MAP_PAYLOAD) {
-      while (Serial.available() && usbMapChunkRead < usbMapChunkLength)
-        usbMapChunk[usbMapChunkRead++] = (uint8_t)Serial.read();
-      if (usbMapChunkRead < usbMapChunkLength) return;
-      usbMapCrcRead = 0;
-      usbMapState = USB_MAP_CRC;
-    }
-
-    if (usbMapState == USB_MAP_CRC) {
-      while (Serial.available() && usbMapCrcRead < 4)
-        usbMapCrcBytes[usbMapCrcRead++] = (uint8_t)Serial.read();
-      if (usbMapCrcRead < 4) return;
-      const uint32_t receivedCrc = (uint32_t)usbMapCrcBytes[0] |
-          ((uint32_t)usbMapCrcBytes[1] << 8) |
-          ((uint32_t)usbMapCrcBytes[2] << 16) |
-          ((uint32_t)usbMapCrcBytes[3] << 24);
-      if (receivedCrc != gpmCrc32(usbMapChunk, usbMapChunkLength) ||
-          mapUploadFile.write(usbMapChunk, usbMapChunkLength) != usbMapChunkLength) {
-        resetUsbMapTransfer(true);
-        mapUploadOk = false;
-        Serial.println("GPM_ERROR:chunk CRC or SD write failed");
-        return;
-      }
-      mapUploadBytes += usbMapChunkLength;
-      Serial.printf("GPM_ACK:%llu\n", (unsigned long long)mapUploadBytes);
-      usbMapCrcRead = 0;
-      usbMapChunkLength = usbMapChunkRead = 0;
-      usbMapState = USB_MAP_LENGTH;
-    }
-  }
-}
-
 static void startOtaAccessPoint() {
   if (otaServerStarted) return;
   WiFi.mode(WIFI_AP);
@@ -956,52 +753,6 @@ static void startOtaAccessPoint() {
         otaUploadOk = false;
         otaUploadFinished = false;
         Serial.println("OTA upload aborted");
-      }
-    }
-  );
-  otaServer.on("/map-upload", HTTP_POST,
-    []() {
-      const bool success = mapUploadOk && mapUploadFinished;
-      otaServer.sendHeader("Connection", "close");
-      otaServer.send(success ? 200 : 400, "text/plain",
-                     success ? "Map installed. Device restarting."
-                             : "Map upload or validation failed.");
-      if (success) {
-        otaRestartPending = true;
-        otaRestartAtMs = millis();
-      }
-    },
-    []() {
-      HTTPUpload &upload = otaServer.upload();
-      if (upload.status == UPLOAD_FILE_START) {
-        otaServer.client().setTimeout(4UL * 60UL * 60UL * 1000UL);
-        if (mapUploadFile) mapUploadFile.close();
-        SD_MMC.remove("/GPXMotoNAV-UK.gpm.tmp");
-        mapUploadBytes = 0;
-        mapUploadFinished = false;
-        mapUploadOk = SD_MMC.cardType() != CARD_NONE;
-        if (mapUploadOk) {
-          mapUploadFile = SD_MMC.open("/GPXMotoNAV-UK.gpm.tmp", FILE_WRITE);
-          mapUploadOk = (bool)mapUploadFile;
-        }
-      } else if (upload.status == UPLOAD_FILE_WRITE) {
-        if (mapUploadOk) {
-          if (mapUploadBytes + upload.currentSize > MAX_MAP_UPLOAD_BYTES ||
-              mapUploadFile.write(upload.buf, upload.currentSize) != upload.currentSize) {
-            mapUploadOk = false;
-            mapUploadFile.close();
-            SD_MMC.remove("/GPXMotoNAV-UK.gpm.tmp");
-          } else {
-            mapUploadBytes += upload.currentSize;
-          }
-        }
-      } else if (upload.status == UPLOAD_FILE_END) {
-        mapUploadFinished = finalizeMapUpload();
-      } else if (upload.status == UPLOAD_FILE_ABORTED) {
-        if (mapUploadFile) mapUploadFile.close();
-        SD_MMC.remove("/GPXMotoNAV-UK.gpm.tmp");
-        mapUploadOk = false;
-        mapUploadFinished = false;
       }
     }
   );
@@ -1120,38 +871,12 @@ void setup() {
   prefs.begin("motonav",true); calibrationValid=prefs.getBool("calok",false);
   if(calibrationValid) { referenceAx=prefs.getFloat("gax",0); referenceAy=prefs.getFloat("gay",0); referenceAz=prefs.getFloat("gaz",1); gyroBiasZ=prefs.getFloat("gbz",0); }
   prefs.end();
-  sdRoadMap.begin(SDMMC_CLK, SDMMC_CMD, SDMMC_DATA);
   initBluetooth(); Serial.println("BLE advertising as GPXMotoNAV-ESP32"); delay(250);
   playBootAnimation();
   renderPage();
 }
 void loop() {
-  handleUsbMapTransfer();
   updateImu(); notifyImu(); processPacket(); handleTouch();
-  // Start a new SD lookup only when the previous one has finished. Road
-  // records are then evaluated in tiny batches across successive loop passes,
-  // keeping BLE, IMU and the 30 FPS turn animation responsive.
-  if (sdRoadMap.mapValid() && navTarget.received && !sdRoadMap.queryBusy() &&
-      millis() - lastSdRoadQueryMs >= 1500) {
-    lastSdRoadQueryMs = millis();
-    const bool changedImmediately = sdRoadMap.query(
-        navTarget.latitudeE7, navTarget.longitudeE7,
-        navTarget.heading, navTarget.route, navTarget.routeCount);
-    if (changedImmediately && !sdRoadMap.queryBusy() && currentPage == PAGE_NAV)
-      renderPage();
-    if (sdRoadMap.queryBusy()) sdQueryStartedMs = millis();
-  }
-  if (sdRoadMap.queryBusy()) {
-    const bool roadsChanged = sdRoadMap.processQueryStep(2);
-    if (!sdRoadMap.queryBusy()) {
-      const uint32_t elapsed = millis() - sdQueryStartedMs;
-      if (elapsed > 100) {
-        Serial.printf("SD map query completed in %lu ms (%u roads)\\n",
-                      (unsigned long)elapsed, sdRoadMap.roadCount());
-      }
-    }
-    if (roadsChanged && currentPage == PAGE_NAV) renderPage();
-  }
   if (otaServerStarted) otaServer.handleClient();
   if (otaRestartPending && millis() - otaRestartAtMs > 1500) ESP.restart();
   if (currentPage == PAGE_NAV) {
