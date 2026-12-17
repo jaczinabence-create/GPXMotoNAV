@@ -142,7 +142,6 @@ extension _LocationActions on _MotoNavScreenState {
       'https://overpass.kumi.systems/api/interpreter',
       'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
     ];
-    bool receivedValidResponse = false;
     int? foundLimit;
     try {
       for (final endpoint in endpoints) {
@@ -153,7 +152,6 @@ extension _LocationActions on _MotoNavScreenState {
           if (response.statusCode != 200) continue;
           final data = jsonDecode(response.body);
           final elements = data['elements'] as List? ?? [];
-          receivedValidResponse = true;
 
           double nearestScore = double.infinity;
           final metersPerLat = 111320.0;
