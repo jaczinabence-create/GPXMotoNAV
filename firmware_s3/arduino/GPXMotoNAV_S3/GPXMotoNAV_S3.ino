@@ -525,47 +525,6 @@ static void parsePacket(const String &packet) {
   }
 
   const uint32_t now = millis();
-  if (p[4] == 3) {
-    const uint8_t chunkIndex = p[26];
-    const uint8_t chunkCount = p[27];
-    if (chunkCount == 0 || chunkCount > 3 || chunkIndex >= chunkCount) return;
-    if (!navAssemblyActive || chunkIndex == 0 ||
-        now - navAssemblyStartedMs > 750 ||
-        navAssemblyChunkCount != chunkCount) {
-      navAssembly = incoming;
-      navAssembly.roadCount = 0;
-      navAssemblyActive = true;
-      navAssemblyChunkCount = chunkCount;
-      navAssemblyMask = 0;
-      navAssemblyStartedMs = now;
-    } else {
-      // Keep the newest navigation values while retaining roads received
-      // in earlier chunks of this same map frame.
-      navAssembly.distanceM = incoming.distanceM;
-      navAssembly.turnType = incoming.turnType;
-      navAssembly.speedKmh = incoming.speedKmh;
-      navAssembly.speedLimitKmh = incoming.speedLimitKmh;
-      navAssembly.remainingKm = incoming.remainingKm;
-      navAssembly.heading = incoming.heading;
-      navAssembly.latitudeE7 = incoming.latitudeE7;
-      navAssembly.longitudeE7 = incoming.longitudeE7;
-      navAssembly.imperial = incoming.imperial;
-      navAssembly.routeCount = incoming.routeCount;
-      for (uint8_t i = 0; i < incoming.routeCount; ++i)
-        navAssembly.route[i] = incoming.route[i];
-    }
-    const uint8_t roadOffset = chunkIndex * NAV_ROADS_PER_CHUNK;
-    if (roadOffset + roadCount > 96) { navAssemblyActive = false; return; }
-    for (uint8_t i = 0; i < roadCount; ++i)
-      navAssembly.roads[roadOffset + i] = incoming.roads[i];
-    navAssembly.roadCount = max(navAssembly.roadCount, (uint8_t)(roadOffset + roadCount));
-    navAssemblyMask |= (uint8_t)(1U << chunkIndex);
-    const uint8_t completeMask = (uint8_t)((1U << chunkCount) - 1U);
-    if (navAssemblyMask != completeMask) return;
-    incoming = navAssembly;
-    navAssemblyActive = false;
-  }
-
   incoming.received = true;
   incoming.lastPacketMs = now;
   navFrom = nav;
@@ -696,6 +655,45 @@ static void parseBinaryPacket(const uint8_t *p, uint16_t length) {
   }
 
   const uint32_t now = millis();
+  if (p[4] == 3) {
+    const uint8_t chunkIndex = p[26];
+    const uint8_t chunkCount = p[27];
+    if (chunkCount == 0 || chunkCount > 3 || chunkIndex >= chunkCount) return;
+    if (!navAssemblyActive || chunkIndex == 0 ||
+        now - navAssemblyStartedMs > 750 ||
+        navAssemblyChunkCount != chunkCount) {
+      navAssembly = incoming;
+      navAssembly.roadCount = 0;
+      navAssemblyActive = true;
+      navAssemblyChunkCount = chunkCount;
+      navAssemblyMask = 0;
+      navAssemblyStartedMs = now;
+    } else {
+      navAssembly.distanceM = incoming.distanceM;
+      navAssembly.turnType = incoming.turnType;
+      navAssembly.speedKmh = incoming.speedKmh;
+      navAssembly.speedLimitKmh = incoming.speedLimitKmh;
+      navAssembly.remainingKm = incoming.remainingKm;
+      navAssembly.heading = incoming.heading;
+      navAssembly.latitudeE7 = incoming.latitudeE7;
+      navAssembly.longitudeE7 = incoming.longitudeE7;
+      navAssembly.imperial = incoming.imperial;
+      navAssembly.routeCount = incoming.routeCount;
+      for (uint8_t i = 0; i < incoming.routeCount; ++i)
+        navAssembly.route[i] = incoming.route[i];
+    }
+    const uint8_t roadOffset = chunkIndex * NAV_ROADS_PER_CHUNK;
+    if (roadOffset + roadCount > 96) { navAssemblyActive = false; return; }
+    for (uint8_t i = 0; i < roadCount; ++i)
+      navAssembly.roads[roadOffset + i] = incoming.roads[i];
+    navAssembly.roadCount = max(navAssembly.roadCount, (uint8_t)(roadOffset + roadCount));
+    navAssemblyMask |= (uint8_t)(1U << chunkIndex);
+    const uint8_t completeMask = (uint8_t)((1U << chunkCount) - 1U);
+    if (navAssemblyMask != completeMask) return;
+    incoming = navAssembly;
+    navAssemblyActive = false;
+  }
+
   incoming.received = true;
   incoming.lastPacketMs = now;
   navFrom = nav;
