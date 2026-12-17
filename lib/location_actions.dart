@@ -219,13 +219,14 @@ extension _LocationActions on _MotoNavScreenState {
         } catch (_) {}
       }
     } finally {
-      // Clear stale limits after a successful lookup with no mapped value.
-      // On a total network failure, keep the previous value only briefly.
-      if (mounted && (receivedValidResponse || currentSpeedLimitKmh != null)) {
-        if (currentSpeedLimitKmh != foundLimit) {
-          setState(() => currentSpeedLimitKmh = foundLimit);
-          _updateNavigationAndSend();
-        }
+      // A missing maxspeed result is not proof that the road's limit ended:
+      // OSM coverage and Overpass responses can be incomplete between nearby
+      // lookups. Keep the last confirmed value instead of making the display
+      // blink to "—". A newly matched, confirmed limit still replaces it.
+      if (mounted && foundLimit != null &&
+          currentSpeedLimitKmh != foundLimit) {
+        setState(() => currentSpeedLimitKmh = foundLimit);
+        _updateNavigationAndSend();
       }
     }
   }
