@@ -1,5 +1,31 @@
 part of 'main.dart';
 
+class _ProgressMultipartRequest extends http.MultipartRequest {
+  _ProgressMultipartRequest(
+    super.method,
+    super.url, {
+    required this.onProgress,
+  });
+
+  final void Function(int sentBytes, int totalBytes) onProgress;
+
+  @override
+  http.ByteStream finalize() {
+    final totalBytes = contentLength;
+    var sentBytes = 0;
+    final body = super.finalize().transform(
+      StreamTransformer<List<int>, List<int>>.fromHandlers(
+        handleData: (chunk, sink) {
+          sentBytes += chunk.length;
+          onProgress(sentBytes, totalBytes);
+          sink.add(chunk);
+        },
+      ),
+    );
+    return http.ByteStream(body);
+  }
+}
+
 extension _FirmwareUpdateActions on _MotoNavScreenState {
   Future<void> _requestOtaMode() async {
     if (navCharacteristic == null || connectedDevice == null) {
@@ -89,8 +115,23 @@ extension _FirmwareUpdateActions on _MotoNavScreenState {
             : 'Android did not provide access to the file contents. Please select the map again.');
       }
 
-      final request = http.MultipartRequest(
-        'POST', Uri.parse('http://192.168.4.1/map-upload'));
+      setState(() {
+        isMapUploading = true;
+        mapUploadProgress = 0.0;
+      });
+      var lastReportedPercent = -1;
+      final request = _ProgressMultipartRequest(
+        'POST',
+        Uri.parse('http://192.168.4.1/map-upload'),
+        onProgress: (sent, total) {
+          if (!mounted || total <= 0) return;
+          final percent = ((sent * 100) ~/ total).clamp(0, 100);
+          if (percent != lastReportedPercent) {
+            lastReportedPercent = percent;
+            setState(() => mapUploadProgress = percent / 100.0);
+          }
+        },
+      );
       request.files.add(uploadPart);
       final response = await request.send().timeout(const Duration(minutes: 15));
       final body = await response.stream.bytesToString();
@@ -113,7 +154,13 @@ extension _FirmwareUpdateActions on _MotoNavScreenState {
             : 'Map upload failed: $error'),
       ));
     } finally {
-      if (mounted) setState(() => isFirmwareUploading = false);
+      if (mounted) {
+        setState(() {
+          isFirmwareUploading = false;
+          isMapUploading = false;
+          mapUploadProgress = 0.0;
+        });
+      }
     }
   }
 
