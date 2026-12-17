@@ -196,7 +196,6 @@ def main():
     parser.add_argument("--verify", type=Path)
     args = parser.parse_args()
     if args.verify:
-        import json
         print(json.dumps(verify(args.verify),indent=2))
         return
     if not args.input or not args.output:
