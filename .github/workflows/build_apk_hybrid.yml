@@ -187,12 +187,97 @@ jobs:
           print("Verified file_picker Android module compileSdk 36")
           PY
 
+      - name: Configure persistent Android release signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ANDROID_KEYSTORE_BASE64:-}" ] || [ -z "${ANDROID_KEYSTORE_PASSWORD:-}" ]; then
+            echo "::error::Add ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD repository secrets before building a release APK."
+            exit 1
+          fi
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/gpxmotonav-release.jks
+          python3 - <<'PY'
+          from pathlib import Path
+
+          kts = Path("android/app/build.gradle.kts")
+          groovy = Path("android/app/build.gradle")
+
+          if kts.exists():
+              path = kts
+              source = path.read_text()
+              if "signingConfigs {" not in source:
+                  anchor = "    buildTypes {"
+                  block = '''    signingConfigs {
+                  create("release") {
+                      storeFile = file("gpxmotonav-release.jks")
+                      storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                      keyAlias = "gpxmotonav"
+                      keyPassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                  }
+              }
+
+          '''
+                  if anchor not in source:
+                      raise SystemExit("Could not locate buildTypes in generated Kotlin Gradle file")
+                  source = source.replace(anchor, block + anchor, 1)
+              source = source.replace(
+                  'signingConfig = signingConfigs.getByName("debug")',
+                  'signingConfig = signingConfigs.getByName("release")'
+              )
+              if 'signingConfig = signingConfigs.getByName("release")' not in source:
+                  raise SystemExit("Could not set Kotlin release signing configuration")
+              path.write_text(source)
+          elif groovy.exists():
+              path = groovy
+              source = path.read_text()
+              if "signingConfigs {" not in source:
+                  anchor = "    buildTypes {"
+                  block = '''    signingConfigs {
+                  release {
+                      storeFile file("gpxmotonav-release.jks")
+                      storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                      keyAlias "gpxmotonav"
+                      keyPassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                  }
+              }
+
+          '''
+                  if anchor not in source:
+                      raise SystemExit("Could not locate buildTypes in generated Groovy Gradle file")
+                  source = source.replace(anchor, block + anchor, 1)
+              source = source.replace(
+                  "signingConfig signingConfigs.debug",
+                  "signingConfig signingConfigs.release"
+              )
+              if "signingConfig signingConfigs.release" not in source:
+                  raise SystemExit("Could not set Groovy release signing configuration")
+              path.write_text(source)
+          else:
+              raise SystemExit("No generated Android app Gradle file found")
+
+          print(f"Configured persistent release signing in {path}")
+          PY
+
+      - name: Read app version
+        id: app_version
+        run: |
+          VERSION=$(sed -n 's/^version: *\([^+]*\).*/\1/p' pubspec.yaml | tr -d "'\"")
+          if [ -z "$VERSION" ]; then
+            echo "::error::Could not read app version from pubspec.yaml"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Building GPXMotoNAV V$VERSION"
+
       - name: Build Android APK (retry transient Maven rate limits)
         shell: bash
         run: |
           for attempt in 1 2 3; do
             echo "Android release build attempt $attempt/3"
-            if flutter build apk --release; then
+            if flutter build apk --release --build-name "${{ steps.app_version.outputs.version }}" --build-number "$GITHUB_RUN_NUMBER"; then
+              cp build/app/outputs/flutter-apk/app-release.apk "build/app/outputs/flutter-apk/GPXMotoNAV-V${{ steps.app_version.outputs.version }}.apk"
               exit 0
             fi
             if [ "$attempt" -lt 3 ]; then
@@ -205,6 +290,6 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: GPXMotoNav-Android-APK-HYBRID-SD-UK
-          path: build/app/outputs/flutter-apk/app-release.apk
+          name: GPXMotoNAV-V${{ steps.app_version.outputs.version }}-Android-APK-HYBRID-SD-UK
+          path: build/app/outputs/flutter-apk/GPXMotoNAV-V*.apk
           
