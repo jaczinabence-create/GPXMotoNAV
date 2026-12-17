@@ -301,14 +301,14 @@ extension _FirmwareUpdateActions on _MotoNavScreenState {
         acknowledgedBytes = int.tryParse(ack.substring(8)) ?? acknowledgedBytes;
         if (mounted) {
           setState(() => usbMapUploadProgress =
-              (acknowledgedBytes / file.size).clamp(0.0, 1.0));
+              (acknowledgedBytes / file.size).clamp(0.0, 1.0).toDouble());
         }
       }
 
       await for (final data in source) {
         var offset = 0;
         while (offset < data.length) {
-          final take = (chunkSize - used).clamp(0, data.length - offset);
+          final take = (chunkSize - used).clamp(0, data.length - offset).toInt();
           chunk.setRange(used, used + take, data, offset);
           used += take;
           offset += take;
