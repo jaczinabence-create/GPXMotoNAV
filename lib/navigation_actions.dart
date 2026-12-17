@@ -318,18 +318,20 @@ extension _NavigationActions on _MotoNavScreenState {
     required List<VectorRoadFeature> ways,
     double viewRadiusMeters = 210.0,
   }) {
-    // Beeline-style context: show only road geometry that meets, crosses, or
-    // runs immediately alongside the planned route. Do not fill the display
-    // with every road in the surrounding vector tiles.
+    // Beeline-style context: retain only roads that physically connect to
+    // the planned route. Nearby parallel streets are deliberately excluded.
     const double metersPerLat = 111320.0;
     final double metersPerLon =
         111320.0 * cos(userPos.latitude * pi / 180.0);
     final double headingRad = headingDeg * pi / 180.0;
     final cosH = cos(headingRad), sinH = sin(headingRad);
     final scale = 175.0 / viewRadiusMeters;
+    const double connectionToleranceM = 18.0;
+    const double parallelAngleCos = 0.906307787; // cos(25 degrees)
 
-    // Use the full planned route, not just the short portion sent to the
-    // display, so nearby junctions along the visible map are retained.
+    // Limit route comparisons to segments whose bounding boxes touch the
+    // visible map plus a small margin. This avoids scanning an entire long
+    // route for every background-road segment.
     final routeXY = <(double, double)>[];
     for (final point in routePoints) {
       routeXY.add((
@@ -337,7 +339,24 @@ extension _NavigationActions on _MotoNavScreenState {
         (point.latitude - userPos.latitude) * metersPerLat,
       ));
     }
-    if (routeXY.length < 2) return const [];
+    final routeSegments = <({double ax, double ay, double bx, double by})>[];
+    const double routeMarginM = 270.0;
+    for (var i = 0; i < routeXY.length - 1; i++) {
+      final (ax, ay) = routeXY[i], (bx, by) = routeXY[i + 1];
+      if (max(ax.abs(), bx.abs()) > routeMarginM ||
+          max(ay.abs(), by.abs()) > routeMarginM) {
+        // Keep long segments that cross the local window; reject only when
+        // both endpoints lie beyond the same side of the window.
+        if ((ax > routeMarginM && bx > routeMarginM) ||
+            (ax < -routeMarginM && bx < -routeMarginM) ||
+            (ay > routeMarginM && by > routeMarginM) ||
+            (ay < -routeMarginM && by < -routeMarginM)) {
+          continue;
+        }
+      }
+      routeSegments.add((ax: ax, ay: ay, bx: bx, by: by));
+    }
+    if (routeSegments.isEmpty) return const [];
 
     double pointSegmentDistance(
       double px, double py, double ax, double ay, double bx, double by,
@@ -348,16 +367,17 @@ extension _NavigationActions on _MotoNavScreenState {
           ? 0.0
           : (((px - ax) * vx + (py - ay) * vy) / length2)
               .clamp(0.0, 1.0);
-      return sqrt(pow(px - (ax + t * vx), 2) +
-          pow(py - (ay + t * vy), 2));
+      final ex = px - (ax + t * vx), ey = py - (ay + t * vy);
+      return sqrt(ex * ex + ey * ey);
     }
+
+    double cross(double x1, double y1, double x2, double y2) =>
+        x1 * y2 - y1 * x2;
 
     bool intersects(
       double ax, double ay, double bx, double by,
       double cx, double cy, double dx, double dy,
     ) {
-      double cross(double x1, double y1, double x2, double y2) =>
-          x1 * y2 - y1 * x2;
       final abx = bx - ax, aby = by - ay;
       final cdx = dx - cx, cdy = dy - cy;
       final denom = cross(abx, aby, cdx, cdy);
@@ -367,26 +387,36 @@ extension _NavigationActions on _MotoNavScreenState {
       return t >= 0 && t <= 1 && u >= 0 && u <= 1;
     }
 
-    double distanceToRoute(
-      double ax, double ay, double bx, double by,
-    ) {
+    double distanceToRoute(double px, double py) {
       var best = double.infinity;
-      for (var i = 0; i < routeXY.length - 1; i++) {
-        final (rx1, ry1) = routeXY[i];
-        final (rx2, ry2) = routeXY[i + 1];
-        if (intersects(ax, ay, bx, by, rx1, ry1, rx2, ry2)) {
-          return 0;
-        }
+      for (final route in routeSegments) {
         best = min(best, pointSegmentDistance(
-            ax, ay, rx1, ry1, rx2, ry2));
-        best = min(best, pointSegmentDistance(
-            bx, by, rx1, ry1, rx2, ry2));
-        best = min(best, pointSegmentDistance(
-            rx1, ry1, ax, ay, bx, by));
-        best = min(best, pointSegmentDistance(
-            rx2, ry2, ax, ay, bx, by));
+          px, py, route.ax, route.ay, route.bx, route.by));
+        if (best <= connectionToleranceM) break;
       }
       return best;
+    }
+
+    bool connectedSegment(double ax, double ay, double bx, double by) {
+      for (final route in routeSegments) {
+        if (intersects(ax, ay, bx, by,
+            route.ax, route.ay, route.bx, route.by)) return true;
+
+        // T-junctions often end just short of the route in vector data.
+        // Accept a near endpoint only when the roads are not parallel.
+        final endpointDistance = min(
+          distanceToRoute(ax, ay), distanceToRoute(bx, by));
+        if (endpointDistance > connectionToleranceM) continue;
+        final rx = route.bx - route.ax, ry = route.by - route.ay;
+        final wx = bx - ax, wy = by - ay;
+        final routeLength = sqrt(rx * rx + ry * ry);
+        final wayLength = sqrt(wx * wx + wy * wy);
+        if (routeLength < 1e-6 || wayLength < 1e-6) continue;
+        final alignment = ((rx * wx + ry * wy) /
+            (routeLength * wayLength)).abs();
+        if (alignment < parallelAngleCos) return true;
+      }
+      return false;
     }
 
     List<double> project(LatLng point) {
@@ -423,49 +453,44 @@ extension _NavigationActions on _MotoNavScreenState {
       ];
     }
 
-    // Score complete features first, then preserve each feature's original
-    // point order. This avoids selecting isolated fragments from all over.
     final featureCandidates = <({
       double score,
       List<List<int>> segments,
     })>[];
 
     for (final way in ways) {
-      final projected = <List<double>>[];
-      final local = <(double, double)>[];
-      for (final point in way.points) {
-        local.add((
-          (point.longitude - userPos.longitude) * metersPerLon,
-          (point.latitude - userPos.latitude) * metersPerLat,
-        ));
-        projected.add(project(point));
-      }
+      if (way.points.length < 2) continue;
+      final projected = way.points.map(project).toList(growable: false);
+      final local = way.points.map((point) => (
+        (point.longitude - userPos.longitude) * metersPerLon,
+        (point.latitude - userPos.latitude) * metersPerLat,
+      )).toList(growable: false);
 
-      final visibleSegments = <({int index, double routeDistance, List<int> segment})>[];
-      var minRouteDistance = double.infinity;
+      final visibleSegments = <({int index, List<int> segment})>[];
       var minRiderDistance = double.infinity;
       var closestVisibleIndex = 0;
       var closestVisibleDistance = double.infinity;
-      for (var i = 0; i < way.points.length - 1; i++) {
-        final (ax, ay) = local[i];
-        final (bx, by) = local[i + 1];
-        final routeDistance = distanceToRoute(ax, ay, bx, by);
-        final riderDistance = pointSegmentDistance(0, 0, ax, ay, bx, by);
-        minRouteDistance = min(minRouteDistance, routeDistance);
-        minRiderDistance = min(minRiderDistance, riderDistance);
+      var isConnected = false;
 
+      for (var i = 0; i < way.points.length - 1; i++) {
+        final (ax, ay) = local[i], (bx, by) = local[i + 1];
+        if (connectedSegment(ax, ay, bx, by)) isConnected = true;
+
+        final riderDistance = pointSegmentDistance(0, 0, ax, ay, bx, by);
+        minRiderDistance = min(minRiderDistance, riderDistance);
         final a = projected[i], b = projected[i + 1];
         final line = clip(a[0], a[1], b[0], b[1]);
         if (line == null) continue;
         final dx = line[2] - line[0], dy = line[3] - line[1];
         if (dx * dx + dy * dy < 5.0) continue;
+        final routeDistance = min(
+          distanceToRoute(ax, ay), distanceToRoute(bx, by));
         if (routeDistance < closestVisibleDistance) {
           closestVisibleDistance = routeDistance;
           closestVisibleIndex = visibleSegments.length;
         }
         visibleSegments.add((
           index: i,
-          routeDistance: routeDistance,
           segment: [
             way.style,
             line[0].round(), line[1].round(),
@@ -474,11 +499,11 @@ extension _NavigationActions on _MotoNavScreenState {
         ));
       }
 
-      // Keep only roads that genuinely meet or approach the planned route.
-      // Once selected, retain a contiguous run around the closest visible
-      // point so junctions, roundabout arms and slip roads stay connected.
-      if (minRouteDistance > 48.0 || visibleSegments.isEmpty) continue;
-      final maxRoadSegments = 8;
+      if (!isConnected || visibleSegments.isEmpty) continue;
+
+      // Retain a short contiguous section around the junction, not the whole
+      // feature and not unrelated roads from nearby parallel streets.
+      const int maxRoadSegments = 8;
       final start = max(0, min(
         closestVisibleIndex - maxRoadSegments ~/ 2,
         visibleSegments.length - maxRoadSegments,
@@ -490,7 +515,7 @@ extension _NavigationActions on _MotoNavScreenState {
           .toList();
       if (selectedForRoad.isEmpty) continue;
       featureCandidates.add((
-        score: minRouteDistance * 2.0 + minRiderDistance - way.style * 8.0,
+        score: minRiderDistance - way.style * 8.0,
         segments: selectedForRoad,
       ));
     }
@@ -502,11 +527,10 @@ extension _NavigationActions on _MotoNavScreenState {
       for (final segment in feature.segments) {
         if (!seen.add(segment.join(','))) continue;
         selected.add(segment);
-        // Keep below the firmware's packet budget. Features are considered
-        // in route relevance order and their geometry remains sequential.
         if (selected.length >= 90) return selected;
       }
     }
     return selected;
   }
+}
 }
