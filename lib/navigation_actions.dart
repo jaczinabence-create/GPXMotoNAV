@@ -176,12 +176,18 @@ extension _NavigationActions on _MotoNavScreenState {
       });
     }
 
-    // Keep the route calculation precise, but only send a coarsened value
-    // for the display: 100 m steps above 500 m, then 50 m steps below.
-    // This prevents the turn-distance readout from changing on every metre.
+    // Keep route calculations precise; only coarsen the displayed value.
+    // Above 500 m: 100 m steps. From 500 m down to 50 m: 50 m steps.
+    // Final approach: 50 -> 25 -> 0, avoiding metre-by-metre flicker.
     final displayStepDistM = stepDistM > 500
         ? (stepDistM ~/ 100) * 100
-        : (stepDistM ~/ 50) * 50;
+        : stepDistM > 50
+            ? (stepDistM ~/ 50) * 50
+            : stepDistM > 25
+                ? 50
+                : stepDistM > 0
+                    ? 25
+                    : 0;
 
     final packets = _encodeNavigationPackets(
       distanceToTurnM: displayStepDistM,
