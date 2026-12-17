@@ -329,14 +329,11 @@ static void drawNavigation() {
   const int cx=233, cy=265;
   // Quiet Beeline-style road context: background streets stay thin and
   // subdued so the active route remains the unmistakable visual priority.
-  const Segment2 *backgroundRoads = nav.roads;
-  uint8_t backgroundRoadCount = nav.roadCount;
-  if (sdRoadMap.mapValid() && sdRoadMap.roadCount() > 0) {
-    backgroundRoads = sdRoadMap.roads();
-    backgroundRoadCount = sdRoadMap.roadCount();
-  }
-  for (uint8_t i=0;i<backgroundRoadCount;i++) {
-    const auto &s=backgroundRoads[i];
+  // Phone-owned map context: Android selects and projects the connected
+  // roads. The S3 only draws this compact screen-space geometry. A legacy
+  // microSD map, if present, must not replace the live phone road selection.
+  for (uint8_t i=0;i<nav.roadCount;i++) {
+    const auto &s=nav.roads[i];
     const uint16_t roadColor = s.style >= 3 ? 0x6B4D :
                                s.style == 2 ? 0x4A69 :
                                s.style == 1 ? 0x3186 : 0x2104;
