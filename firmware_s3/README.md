@@ -15,8 +15,8 @@ The merged image is intended to be flashed at offset 0x0 with esptool. Split ima
 - QMI8658 accelerometer and gyroscope sampling.
 - On-device stationary calibration with 200 samples and Preferences persistence.
 - BLE GATT service/characteristic compatible with the existing Android app UUIDs.
-- Versioned compact binary BLE navigation frames (up to 48 road segments) with legacy JSON compatibility.
-- Android-side OpenFreeMap / OpenMapTiles vector tile decoding, road-class styling, viewport clipping and heading-up projection.
+- Versioned compact binary BLE navigation frames (up to 90 phone-projected road segments) with legacy JSON compatibility.
+- Phone-owned OpenFreeMap / OpenMapTiles vector tile decoding, road-class styling, viewport clipping and heading-up projection; the S3 draws only the geometry received over BLE.
 - Android in-memory and 32 MB disk tile caches with a 12-hour refresh window.
 - Projected route and layered road rendering in the circular map field.
 
