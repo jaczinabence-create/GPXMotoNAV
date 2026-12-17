@@ -203,6 +203,8 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
   bool isConnecting = false;
   bool otaAccessPointRequested = false;
   bool isFirmwareUploading = false;
+  bool isMapUploading = false;
+  double mapUploadProgress = 0.0;
   int simIndex = 0;
 
   static const Map<String, Map<String, String>> _strings = {
