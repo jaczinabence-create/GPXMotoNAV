@@ -175,8 +175,6 @@ class CharacteristicCallbacks : public BLECharacteristicCallbacks {
       pendingPacketLengths[pendingPacketTail] = (uint16_t)n;
       pendingPacketTail = (pendingPacketTail + 1) % PACKET_QUEUE_CAPACITY;
       pendingPacketCount++;
-    } else {
-      Serial.println("BLE packet queue full; dropping navigation frame");
     }
     portEXIT_CRITICAL(&packetMux);
   }
