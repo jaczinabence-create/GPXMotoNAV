@@ -1078,14 +1078,22 @@ void setup() {
 void loop() {
   handleUsbMapTransfer();
   updateImu(); notifyImu(); processPacket(); handleTouch();
+  // SD map lookups are deliberately rate-limited. The map query itself is
+  // bounded in hybrid_sd_map.h; this cadence leaves the main loop responsive
+  // for BLE navigation packets, IMU updates and the turn-arrow animation.
   if (sdRoadMap.mapValid() && navTarget.received &&
-      millis() - lastSdRoadQueryMs >= 500) {
+      millis() - lastSdRoadQueryMs >= 1500) {
     lastSdRoadQueryMs = millis();
-    if (sdRoadMap.query(navTarget.latitudeE7, navTarget.longitudeE7,
-                        navTarget.heading, navTarget.route,
-                        navTarget.routeCount) && currentPage == PAGE_NAV) {
-      renderPage();
+    const uint32_t queryStartedMs = millis();
+    const bool roadsChanged = sdRoadMap.query(
+        navTarget.latitudeE7, navTarget.longitudeE7,
+        navTarget.heading, navTarget.route, navTarget.routeCount);
+    const uint32_t queryDurationMs = millis() - queryStartedMs;
+    if (queryDurationMs > 100) {
+      Serial.printf("SD map query took %lu ms (%u roads)\\n",
+                    (unsigned long)queryDurationMs, sdRoadMap.roadCount());
     }
+    if (roadsChanged && currentPage == PAGE_NAV) renderPage();
   }
   if (otaServerStarted) otaServer.handleClient();
   if (otaRestartPending && millis() - otaRestartAtMs > 1500) ESP.restart();
