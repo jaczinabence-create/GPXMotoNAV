@@ -65,43 +65,75 @@ extension _NavigationActions on _MotoNavScreenState {
     int turnType = 0;
     int stepDistM = 0;
 
+    // Measure progress continuously along the route polyline. Using the
+    // nearest route vertex caused the displayed turn distance to jump whenever
+    // the closest vertex changed, especially on long/uneven route segments.
+    final routeCumulative = List<double>.filled(routePoints.length, 0.0);
+    for (int i = 1; i < routePoints.length; i++) {
+      routeCumulative[i] = routeCumulative[i - 1] +
+          distCalc.as(LengthUnit.Meter, routePoints[i - 1], routePoints[i]);
+    }
+
+    double progressOnRoute(LatLng position) {
+      if (routePoints.length < 2) return 0.0;
+      const double metersPerLat = 111320.0;
+      final double metersPerLon =
+          metersPerLat * cos(position.latitude * pi / 180.0);
+      double bestDistanceSquared = double.infinity;
+      double bestProgress = 0.0;
+
+      for (int i = 0; i < routePoints.length - 1; i++) {
+        final a = routePoints[i];
+        final b = routePoints[i + 1];
+        final ax = (a.longitude - position.longitude) * metersPerLon;
+        final ay = (a.latitude - position.latitude) * metersPerLat;
+        final bx = (b.longitude - position.longitude) * metersPerLon;
+        final by = (b.latitude - position.latitude) * metersPerLat;
+        final vx = bx - ax, vy = by - ay;
+        final lengthSquared = vx * vx + vy * vy;
+        final t = lengthSquared < 1e-9
+            ? 0.0
+            : (-(ax * vx + ay * vy) / lengthSquared)
+                .clamp(0.0, 1.0);
+        final px = ax + t * vx, py = ay + t * vy;
+        final distanceSquared = px * px + py * py;
+        if (distanceSquared < bestDistanceSquared) {
+          bestDistanceSquared = distanceSquared;
+          final segmentLength = routeCumulative[i + 1] - routeCumulative[i];
+          bestProgress = routeCumulative[i] + segmentLength * t;
+        }
+      }
+      return bestProgress;
+    }
+
+    final currentProgress = progressOnRoute(currentPos);
     if (routeSteps.isNotEmpty) {
       Map<String, dynamic>? nextStep;
-      double distToNextManeuver = 0;
+      double nextManeuverProgress = routeCumulative.last;
 
-      for (int i = 0; i < routeSteps.length; i++) {
-        var step = routeSteps[i];
-        var loc = step['maneuver']['location'];
-        LatLng maneuverPos = LatLng(loc[1], loc[0]);
-
-        int maneuverRouteIdx = 0;
-        double bestStepMatch = double.infinity;
-        for (int j = 0; j < routePoints.length; j++) {
-          double dj = distCalc.as(LengthUnit.Meter, maneuverPos, routePoints[j]);
-          if (dj < bestStepMatch) {
-            bestStepMatch = dj;
-            maneuverRouteIdx = j;
-          }
-        }
-
-        if (maneuverRouteIdx > closestIdx + 1) {
+      for (final rawStep in routeSteps) {
+        final step = Map<String, dynamic>.from(rawStep as Map);
+        final maneuver = step['maneuver'];
+        if (maneuver is! Map || maneuver['location'] is! List) continue;
+        final loc = maneuver['location'] as List;
+        if (loc.length < 2) continue;
+        final maneuverPos = LatLng(
+          (loc[1] as num).toDouble(),
+          (loc[0] as num).toDouble(),
+        );
+        final progress = progressOnRoute(maneuverPos);
+        if (progress > currentProgress + 3.0) {
           nextStep = step;
-          for (int k = closestIdx;
-              k < maneuverRouteIdx && k < routePoints.length - 1;
-              k++) {
-            distToNextManeuver += distCalc.as(
-                LengthUnit.Meter, routePoints[k], routePoints[k + 1]);
-          }
+          nextManeuverProgress = progress;
           break;
         }
       }
 
-      nextStep ??= routeSteps.last;
-      String modifier = nextStep!['maneuver']['modifier'] ?? "";
-      String type = nextStep['maneuver']['type'] ?? "";
-      stepDistM = distToNextManeuver > 0
-          ? distToNextManeuver.round()
-          : (nextStep['distance'] as num).round();
+      nextStep ??= Map<String, dynamic>.from(routeSteps.last as Map);
+      final maneuver = nextStep['maneuver'] as Map? ?? const {};
+      final modifier = maneuver['modifier']?.toString() ?? "";
+      final type = maneuver['type']?.toString() ?? "";
+      stepDistM = max(0, (nextManeuverProgress - currentProgress).round());
 
       if (type == "arrive") {
         turnType = 3;
