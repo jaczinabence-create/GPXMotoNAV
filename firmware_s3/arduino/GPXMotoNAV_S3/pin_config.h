@@ -24,7 +24,3 @@
 #define DOPIN 10
 #define DIPIN 8
 #define PA 46
-const int SDMMC_CLK = 2;
-const int SDMMC_CMD = 1;
-const int SDMMC_DATA = 3;
-const int SDMMC_CS = 41;
