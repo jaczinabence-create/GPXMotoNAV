@@ -115,11 +115,17 @@ struct NavState {
   int32_t latitudeE7 = 0, longitudeE7 = 0;
   bool imperial = false, received = false;
   Point2 route[10]; uint8_t routeCount = 0;
-  Segment2 roads[48]; uint8_t roadCount = 0;
+  Segment2 roads[96]; uint8_t roadCount = 0;
   uint32_t lastPacketMs = 0;
 } nav;
 NavState navTarget;
 NavState navFrom;
+NavState navAssembly;
+bool navAssemblyActive = false;
+uint8_t navAssemblyChunkCount = 0;
+uint8_t navAssemblyMask = 0;
+uint32_t navAssemblyStartedMs = 0;
+static constexpr uint8_t NAV_ROADS_PER_CHUNK = 30;
 bool navAnimating = false;
 uint32_t navAnimationStartMs = 0;
 uint32_t navAnimationDurationMs = 250;
@@ -139,9 +145,10 @@ bool touchTracking = false;
 int16_t touchStartX = 0, touchStartY = 0, touchLastX = 0, touchLastY = 0;
 uint32_t lastTouchPollMs = 0;
 portMUX_TYPE packetMux = portMUX_INITIALIZER_UNLOCKED;
-uint8_t pendingPacket[512] = {0};
-uint16_t pendingPacketLength = 0;
-bool packetPending = false;
+static constexpr uint8_t PACKET_QUEUE_CAPACITY = 4;
+uint8_t pendingPackets[PACKET_QUEUE_CAPACITY][512] = {{0}};
+uint16_t pendingPacketLengths[PACKET_QUEUE_CAPACITY] = {0};
+uint8_t pendingPacketHead = 0, pendingPacketTail = 0, pendingPacketCount = 0;
 volatile bool bleConnected = false;
 bool calibrationRunning = false, calibrationValid = false, calibrationUnstable = false;
 uint16_t calibrationSamples = 0;
@@ -161,11 +168,16 @@ class CharacteristicCallbacks : public BLECharacteristicCallbacks {
     String value = characteristic->getValue();
     if (value.length() == 0) return;
     portENTER_CRITICAL(&packetMux);
-    size_t n = value.length();
-    if (n > sizeof(pendingPacket)) n = sizeof(pendingPacket);
-    memcpy(pendingPacket, (const uint8_t *)value.c_str(), n);
-    pendingPacketLength = (uint16_t)n;
-    packetPending = true;
+    if (pendingPacketCount < PACKET_QUEUE_CAPACITY) {
+      size_t n = value.length();
+      if (n > sizeof(pendingPackets[0])) n = sizeof(pendingPackets[0]);
+      memcpy(pendingPackets[pendingPacketTail], (const uint8_t *)value.c_str(), n);
+      pendingPacketLengths[pendingPacketTail] = (uint16_t)n;
+      pendingPacketTail = (pendingPacketTail + 1) % PACKET_QUEUE_CAPACITY;
+      pendingPacketCount++;
+    } else {
+      Serial.println("BLE packet queue full; dropping navigation frame");
+    }
     portEXIT_CRITICAL(&packetMux);
   }
 };
@@ -515,6 +527,47 @@ static void parsePacket(const String &packet) {
   }
 
   const uint32_t now = millis();
+  if (p[4] == 3) {
+    const uint8_t chunkIndex = p[26];
+    const uint8_t chunkCount = p[27];
+    if (chunkCount == 0 || chunkCount > 3 || chunkIndex >= chunkCount) return;
+    if (!navAssemblyActive || chunkIndex == 0 ||
+        now - navAssemblyStartedMs > 750 ||
+        navAssemblyChunkCount != chunkCount) {
+      navAssembly = incoming;
+      navAssembly.roadCount = 0;
+      navAssemblyActive = true;
+      navAssemblyChunkCount = chunkCount;
+      navAssemblyMask = 0;
+      navAssemblyStartedMs = now;
+    } else {
+      // Keep the newest navigation values while retaining roads received
+      // in earlier chunks of this same map frame.
+      navAssembly.distanceM = incoming.distanceM;
+      navAssembly.turnType = incoming.turnType;
+      navAssembly.speedKmh = incoming.speedKmh;
+      navAssembly.speedLimitKmh = incoming.speedLimitKmh;
+      navAssembly.remainingKm = incoming.remainingKm;
+      navAssembly.heading = incoming.heading;
+      navAssembly.latitudeE7 = incoming.latitudeE7;
+      navAssembly.longitudeE7 = incoming.longitudeE7;
+      navAssembly.imperial = incoming.imperial;
+      navAssembly.routeCount = incoming.routeCount;
+      for (uint8_t i = 0; i < incoming.routeCount; ++i)
+        navAssembly.route[i] = incoming.route[i];
+    }
+    const uint8_t roadOffset = chunkIndex * NAV_ROADS_PER_CHUNK;
+    if (roadOffset + roadCount > 96) { navAssemblyActive = false; return; }
+    for (uint8_t i = 0; i < roadCount; ++i)
+      navAssembly.roads[roadOffset + i] = incoming.roads[i];
+    navAssembly.roadCount = max(navAssembly.roadCount, (uint8_t)(roadOffset + roadCount));
+    navAssemblyMask |= (uint8_t)(1U << chunkIndex);
+    const uint8_t completeMask = (uint8_t)((1U << chunkCount) - 1U);
+    if (navAssemblyMask != completeMask) return;
+    incoming = navAssembly;
+    navAssemblyActive = false;
+  }
+
   incoming.received = true;
   incoming.lastPacketMs = now;
   navFrom = nav;
@@ -601,11 +654,11 @@ static int32_t readI32LE(const uint8_t *p) {
 // Version 1 remains supported for compatibility. Version 2 adds the
 // authoritative phone GPS position used by the local microSD road layer.
 static void parseBinaryPacket(const uint8_t *p, uint16_t length) {
-  if (length < 18 || (p[4] != 1 && p[4] != 2)) return;
-  const uint16_t headerSize = p[4] == 2 ? 26 : 18;
+  if (length < 18 || (p[4] < 1 || p[4] > 3)) return;
+  const uint16_t headerSize = p[4] == 3 ? 28 : (p[4] == 2 ? 26 : 18);
   if (length < headerSize) return;
   const uint8_t routeCount = min((uint8_t)10, p[16]);
-  const uint8_t roadCount = min((uint8_t)48, p[17]);
+  const uint8_t roadCount = min((uint8_t)30, p[17]);
   const uint16_t expected = headerSize + routeCount * 4 + roadCount * 9;
   if (length < expected) return;
 
@@ -617,7 +670,7 @@ static void parseBinaryPacket(const uint8_t *p, uint16_t length) {
   incoming.remainingKm = readU16LE(p + 11) / 10.0f;
   incoming.heading = readU16LE(p + 13);
   incoming.imperial = (p[15] & 1) != 0;
-  if (p[4] == 2) {
+  if (p[4] >= 2) {
     incoming.latitudeE7 = readI32LE(p + 18);
     incoming.longitudeE7 = readI32LE(p + 22);
   }
@@ -966,11 +1019,12 @@ static void processPacket() {
   uint8_t localPacket[513] = {0};
   uint16_t localLength = 0;
   portENTER_CRITICAL(&packetMux);
-  if (packetPending) {
-    localLength = pendingPacketLength;
-    memcpy(localPacket, pendingPacket, localLength);
-    pendingPacketLength = 0;
-    packetPending = false;
+  if (pendingPacketCount > 0) {
+    localLength = pendingPacketLengths[pendingPacketHead];
+    memcpy(localPacket, pendingPackets[pendingPacketHead], localLength);
+    pendingPacketLengths[pendingPacketHead] = 0;
+    pendingPacketHead = (pendingPacketHead + 1) % PACKET_QUEUE_CAPACITY;
+    pendingPacketCount--;
   }
   portEXIT_CRITICAL(&packetMux);
   if (localLength == 0) return;
