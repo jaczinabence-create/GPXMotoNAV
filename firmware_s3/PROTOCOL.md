@@ -36,7 +36,7 @@ The legacy compact JSON keys remain accepted by the firmware for compatibility: 
 - Matching road fragments clipped at neighbouring vector-tile boundaries are stitched by source feature ID and endpoint proximity.
 - Android selects road features that approach the planned route, then sends their visible connected geometry in route-relevance order. Up to 90 compact line segments are delivered as three ordered BLE writes; the S3 buffers the chunks and swaps the road layer atomically when the full frame is present.
 - The ESP32-S3 only draws screen-space road geometry; it does not read or query a microSD map for navigation context.
-- The phone's existing temporary tile cache is only a performance cache; a separate offline-map feature is not part of this navigation design.
+- The phone's temporary vector-tile cache is a performance cache; map tiles are never uploaded to or rendered from the S3.
 - OpenMapTiles does not provide a dependable general `maxspeed` attribute. Speed-limit lookup therefore remains a separate OpenStreetMap lookup.
 
 ## S3 → phone IMU notifications
