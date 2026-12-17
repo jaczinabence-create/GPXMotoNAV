@@ -32,11 +32,11 @@ The legacy compact JSON keys remain accepted by the firmware for compatibility: 
 
 ## Map data pipeline
 
-- Android fetches OpenFreeMap vector tiles using the OpenMapTiles schema around the current position.
-- Road geometries and road classes are decoded on the phone, clipped to the circular display viewport, ranked and projected into heading-up screen coordinates.
-- The phone keeps an in-memory LRU plus a 32 MB disk cache. Tile files are reused for up to 12 hours.
-- The S3 navigation map displays OpenFreeMap / OpenMapTiles / OSM attribution.
-- The display receives only compact screen-space road segments and draws them; it does not parse map tiles or calculate geographic projections.
+- Android fetches and decodes OpenFreeMap vector tiles using the OpenMapTiles schema around the current position.
+- Matching road fragments clipped at neighbouring vector-tile boundaries are stitched by source feature ID and endpoint proximity.
+- Android selects road features that approach the planned route, then sends their visible connected geometry in route-relevance order. The display receives at most 35 compact line segments per navigation update.
+- The ESP32-S3 only draws screen-space road geometry; it does not read or query a microSD map for navigation context.
+- The phone's existing temporary tile cache is only a performance cache; a separate offline-map feature is not part of this navigation design.
 - OpenMapTiles does not provide a dependable general `maxspeed` attribute. Speed-limit lookup therefore remains a separate OpenStreetMap lookup.
 
 ## S3 → phone IMU notifications
