@@ -340,7 +340,9 @@ static void drawNavigation() {
     const uint16_t roadColor = s.style >= 3 ? 0x6B4D :
                                s.style == 2 ? 0x4A69 :
                                s.style == 1 ? 0x3186 : 0x2104;
-    const uint8_t roadWidth = s.style >= 2 ? 2 : 1;
+    // Background/local roads need to remain clearly visible on the 466px
+    // AMOLED. Keep the route itself visually dominant at 12px.
+    constexpr uint8_t roadWidth = 6;
     thickLine(cx+s.x1,cy+s.y1,cx+s.x2,cy+s.y2,roadColor,roadWidth);
   }
   // Beeline-inspired route: a single solid white stroke with rounded joins.
