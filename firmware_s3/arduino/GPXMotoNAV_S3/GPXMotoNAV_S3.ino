@@ -108,6 +108,7 @@ struct Segment2 { int16_t x1, y1, x2, y2; uint8_t style = 0; };
 #include "hybrid_sd_map.h"
 HybridSdRoadMap sdRoadMap;
 uint32_t lastSdRoadQueryMs = 0;
+uint32_t sdQueryStartedMs = 0;
 struct NavState {
   int distanceM = 0, turnType = 0, speedKmh = 0, speedLimitKmh = -1;
   float remainingKm = 0, heading = 0;
@@ -1078,20 +1079,27 @@ void setup() {
 void loop() {
   handleUsbMapTransfer();
   updateImu(); notifyImu(); processPacket(); handleTouch();
-  // SD map lookups are deliberately rate-limited. The map query itself is
-  // bounded in hybrid_sd_map.h; this cadence leaves the main loop responsive
-  // for BLE navigation packets, IMU updates and the turn-arrow animation.
-  if (sdRoadMap.mapValid() && navTarget.received &&
+  // Start a new SD lookup only when the previous one has finished. Road
+  // records are then evaluated in tiny batches across successive loop passes,
+  // keeping BLE, IMU and the 30 FPS turn animation responsive.
+  if (sdRoadMap.mapValid() && navTarget.received && !sdRoadMap.queryBusy() &&
       millis() - lastSdRoadQueryMs >= 1500) {
     lastSdRoadQueryMs = millis();
-    const uint32_t queryStartedMs = millis();
-    const bool roadsChanged = sdRoadMap.query(
+    const bool changedImmediately = sdRoadMap.query(
         navTarget.latitudeE7, navTarget.longitudeE7,
         navTarget.heading, navTarget.route, navTarget.routeCount);
-    const uint32_t queryDurationMs = millis() - queryStartedMs;
-    if (queryDurationMs > 100) {
-      Serial.printf("SD map query took %lu ms (%u roads)\\n",
-                    (unsigned long)queryDurationMs, sdRoadMap.roadCount());
+    if (changedImmediately && !sdRoadMap.queryBusy() && currentPage == PAGE_NAV)
+      renderPage();
+    if (sdRoadMap.queryBusy()) sdQueryStartedMs = millis();
+  }
+  if (sdRoadMap.queryBusy()) {
+    const bool roadsChanged = sdRoadMap.processQueryStep(2);
+    if (!sdRoadMap.queryBusy()) {
+      const uint32_t elapsed = millis() - sdQueryStartedMs;
+      if (elapsed > 100) {
+        Serial.printf("SD map query completed in %lu ms (%u roads)\\n",
+                      (unsigned long)elapsed, sdRoadMap.roadCount());
+      }
     }
     if (roadsChanged && currentPage == PAGE_NAV) renderPage();
   }
