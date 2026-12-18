@@ -21,11 +21,14 @@ extension _SimulationActions on _MotoNavScreenState {
 
     List<LatLng> smoothPoints = [];
     const Distance dist = Distance();
+    // At 54 km/h the simulator travels about 1.5 m per 100 ms tick.
+    // Keep the spatial sampling aligned with the new 10 Hz update rate.
+    const double simulationStepMeters = 1.5;
     for (int i = 0; i < routePoints.length - 1; i++) {
       LatLng p1 = routePoints[i];
       LatLng p2 = routePoints[i + 1];
       double segDist = dist.as(LengthUnit.Meter, p1, p2);
-      int steps = max(1, (segDist / 4.0).round());
+      int steps = max(1, (segDist / simulationStepMeters).ceil());
 
       for (int s = 0; s < steps; s++) {
         double ratio = s / steps;
@@ -43,7 +46,7 @@ extension _SimulationActions on _MotoNavScreenState {
       simIndex = 0;
     });
 
-    simTimer = Timer.periodic(const Duration(milliseconds: 250), (timer) {
+    simTimer = Timer.periodic(const Duration(milliseconds: 100), (timer) {
       if (simIndex >= smoothPoints.length - 1) {
         timer.cancel();
         final finalPoint = smoothPoints.last;
