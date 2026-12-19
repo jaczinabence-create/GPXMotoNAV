@@ -263,21 +263,6 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     _loadTripHistory();
   }
 
-  void _toggleLanguage() {
-    setState(() {
-      lang = (lang == 'hu') ? 'en' : 'hu';
-      if (connectedDevice != null) {
-        String name = connectedDevice!.platformName.isNotEmpty
-            ? connectedDevice!.platformName
-            : "GPXMotoNAV-ESP32";
-        bleStatus = "${t('connected')}:$name";
-      } else {
-        bleStatus = t('disconnected');
-      }
-    });
-    _updateNavigationAndSend();
-  }
-
   @override
   void dispose() {
     simTimer?.cancel();
