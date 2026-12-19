@@ -558,51 +558,56 @@ extension _NavigationActions on _MotoNavScreenState {
             .map((entry) => entry.segment)
             .toList();
       } else {
-        // Show exactly six metres on either side of the closest connection.
-        // Measure along the road geometry, not by vertex count, so sparse
-        // and densely sampled vector features behave consistently.
-        final junctionIndex = closestJunctionIndex.clamp(0, local.length - 2);
-        final junctionChainage =
-            (cumulative[junctionIndex] + cumulative[junctionIndex + 1]) * 0.5;
-        final from = max(0.0, junctionChainage - 6.0);
-        final to = min(totalWayLength, junctionChainage + 6.0);
+        // Keep a 30-pixel total side-road stub, centred on the closest
+        // connected source segment. This is screen-space sizing, so it stays
+        // visually consistent at the current display scale.
+        final junctionIndex = closestJunctionIndex.clamp(0, projected.length - 2);
+        final ja = projected[junctionIndex], jb = projected[junctionIndex + 1];
+        final jdx = jb[0] - ja[0], jdy = jb[1] - ja[1];
+        final junctionScreenLength = sqrt(jdx * jdx + jdy * jdy);
+        final junctionT = junctionScreenLength < 1e-6 ? 0.5 : 0.5;
+        final junctionX = ja[0] + jdx * junctionT;
+        final junctionY = ja[1] + jdy * junctionT;
 
-        (double, double) pointAt(double distance) {
-          for (var i = 0; i < local.length - 1; i++) {
-            if (distance <= cumulative[i + 1] || i == local.length - 2) {
-              final length = cumulative[i + 1] - cumulative[i];
+        final screenCumulative = List<double>.filled(projected.length, 0.0);
+        for (var i = 1; i < projected.length; i++) {
+          final dx = projected[i][0] - projected[i - 1][0];
+          final dy = projected[i][1] - projected[i - 1][1];
+          screenCumulative[i] = screenCumulative[i - 1] + sqrt(dx * dx + dy * dy);
+        }
+        final junctionScreenChainage =
+            (screenCumulative[junctionIndex] + screenCumulative[junctionIndex + 1]) * 0.5;
+        final from = max(0.0, junctionScreenChainage - 15.0);
+        final to = min(screenCumulative.last, junctionScreenChainage + 15.0);
+
+        List<double> pointAtScreenDistance(double distance) {
+          for (var i = 0; i < projected.length - 1; i++) {
+            if (distance <= screenCumulative[i + 1] || i == projected.length - 2) {
+              final length = screenCumulative[i + 1] - screenCumulative[i];
               final t = length < 1e-9
                   ? 0.0
-                  : ((distance - cumulative[i]) / length).clamp(0.0, 1.0);
-              return (
-                local[i].$1 + (local[i + 1].$1 - local[i].$1) * t,
-                local[i].$2 + (local[i + 1].$2 - local[i].$2) * t,
-              );
+                  : ((distance - screenCumulative[i]) / length).clamp(0.0, 1.0);
+              return [
+                projected[i][0] + (projected[i + 1][0] - projected[i][0]) * t,
+                projected[i][1] + (projected[i + 1][1] - projected[i][1]) * t,
+              ];
             }
           }
-          return local.last;
+          return projected.last;
         }
 
-        final clippedRoad = <(double, double)>[pointAt(from)];
-        for (var i = 1; i < local.length - 1; i++) {
-          if (cumulative[i] > from && cumulative[i] < to) {
-            clippedRoad.add(local[i]);
+        final clippedRoad = <List<double>>[pointAtScreenDistance(from)];
+        for (var i = 1; i < projected.length - 1; i++) {
+          if (screenCumulative[i] > from && screenCumulative[i] < to) {
+            clippedRoad.add(projected[i]);
           }
         }
-        clippedRoad.add(pointAt(to));
+        clippedRoad.add(pointAtScreenDistance(to));
 
         selectedForRoad = [];
         for (var i = 0; i < clippedRoad.length - 1; i++) {
           final a = clippedRoad[i], b = clippedRoad[i + 1];
-          final pa = project(LatLng(
-            userPos.latitude + a.$2 / metersPerLat,
-            userPos.longitude + a.$1 / metersPerLon,
-          ));
-          final pb = project(LatLng(
-            userPos.latitude + b.$2 / metersPerLat,
-            userPos.longitude + b.$1 / metersPerLon,
-          ));
-          final line = clip(pa[0], pa[1], pb[0], pb[1]);
+          final line = clip(a[0], a[1], b[0], b[1]);
           if (line == null) continue;
           final dx = line[2] - line[0], dy = line[3] - line[1];
           if (dx * dx + dy * dy < 5.0) continue;
