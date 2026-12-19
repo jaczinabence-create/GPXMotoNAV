@@ -562,13 +562,6 @@ extension _NavigationActions on _MotoNavScreenState {
         // connected source segment. This is screen-space sizing, so it stays
         // visually consistent at the current display scale.
         final junctionIndex = closestJunctionIndex.clamp(0, projected.length - 2);
-        final ja = projected[junctionIndex], jb = projected[junctionIndex + 1];
-        final jdx = jb[0] - ja[0], jdy = jb[1] - ja[1];
-        final junctionScreenLength = sqrt(jdx * jdx + jdy * jdy);
-        final junctionT = junctionScreenLength < 1e-6 ? 0.5 : 0.5;
-        final junctionX = ja[0] + jdx * junctionT;
-        final junctionY = ja[1] + jdy * junctionT;
-
         final screenCumulative = List<double>.filled(projected.length, 0.0);
         for (var i = 1; i < projected.length; i++) {
           final dx = projected[i][0] - projected[i - 1][0];
