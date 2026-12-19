@@ -537,18 +537,82 @@ extension _NavigationActions on _MotoNavScreenState {
         }
       }
 
-      // Retain a short contiguous section around the junction, not the whole
-      // feature and not unrelated roads from nearby parallel streets.
-      const int maxRoadSegments = 8;
-      final start = max(0, min(
-        closestVisibleIndex - maxRoadSegments ~/ 2,
-        visibleSegments.length - maxRoadSegments,
-      ));
-      final selectedForRoad = visibleSegments
-          .skip(start)
-          .take(maxRoadSegments)
-          .map((entry) => entry.segment)
-          .toList();
+      // Keep complete roundabouts: closed road geometries are intentional
+      // loops and must not be cut down to a tiny junction stub.
+      var totalWayLength = 0.0;
+      final cumulative = List<double>.filled(local.length, 0.0);
+      for (var i = 1; i < local.length; i++) {
+        final dx = local[i].$1 - local[i - 1].$1;
+        final dy = local[i].$2 - local[i - 1].$2;
+        totalWayLength += sqrt(dx * dx + dy * dy);
+        cumulative[i] = totalWayLength;
+      }
+      final firstLastDx = local.first.$1 - local.last.$1;
+      final firstLastDy = local.first.$2 - local.last.$2;
+      final isRoundabout = totalWayLength >= 15.0 &&
+          sqrt(firstLastDx * firstLastDx + firstLastDy * firstLastDy) <= 12.0;
+
+      List<List<int>> selectedForRoad;
+      if (isRoundabout) {
+        selectedForRoad = visibleSegments
+            .map((entry) => entry.segment)
+            .toList();
+      } else {
+        // Show exactly six metres on either side of the closest connection.
+        // Measure along the road geometry, not by vertex count, so sparse
+        // and densely sampled vector features behave consistently.
+        final junctionIndex = closestJunctionIndex.clamp(0, local.length - 2);
+        final junctionChainage =
+            (cumulative[junctionIndex] + cumulative[junctionIndex + 1]) * 0.5;
+        final from = max(0.0, junctionChainage - 6.0);
+        final to = min(totalWayLength, junctionChainage + 6.0);
+
+        (double, double) pointAt(double distance) {
+          for (var i = 0; i < local.length - 1; i++) {
+            if (distance <= cumulative[i + 1] || i == local.length - 2) {
+              final length = cumulative[i + 1] - cumulative[i];
+              final t = length < 1e-9
+                  ? 0.0
+                  : ((distance - cumulative[i]) / length).clamp(0.0, 1.0);
+              return (
+                local[i].$1 + (local[i + 1].$1 - local[i].$1) * t,
+                local[i].$2 + (local[i + 1].$2 - local[i].$2) * t,
+              );
+            }
+          }
+          return local.last;
+        }
+
+        final clippedRoad = <(double, double)>[pointAt(from)];
+        for (var i = 1; i < local.length - 1; i++) {
+          if (cumulative[i] > from && cumulative[i] < to) {
+            clippedRoad.add(local[i]);
+          }
+        }
+        clippedRoad.add(pointAt(to));
+
+        selectedForRoad = [];
+        for (var i = 0; i < clippedRoad.length - 1; i++) {
+          final a = clippedRoad[i], b = clippedRoad[i + 1];
+          final pa = project(LatLng(
+            userPos.latitude + a.$2 / metersPerLat,
+            userPos.longitude + a.$1 / metersPerLon,
+          ));
+          final pb = project(LatLng(
+            userPos.latitude + b.$2 / metersPerLat,
+            userPos.longitude + b.$1 / metersPerLon,
+          ));
+          final line = clip(pa[0], pa[1], pb[0], pb[1]);
+          if (line == null) continue;
+          final dx = line[2] - line[0], dy = line[3] - line[1];
+          if (dx * dx + dy * dy < 5.0) continue;
+          selectedForRoad.add([
+            way.style,
+            line[0].round(), line[1].round(),
+            line[2].round(), line[3].round(),
+          ]);
+        }
+      }
       if (selectedForRoad.isEmpty) continue;
       featureCandidates.add((
         score: minRiderDistance - way.style * 8.0,
