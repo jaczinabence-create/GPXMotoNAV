@@ -333,7 +333,7 @@ static void drawNavigation() {
                                s.style == 2 ? 0x4A69 :
                                s.style == 1 ? 0x3186 : 0x2104;
     // Background/local roads need to remain clearly visible on the 466px
-    // AMOLED. Keep the route itself visually dominant at 12px.
+    // AMOLED. Keep the route itself visually dominant at 15px.
     constexpr uint8_t roadWidth = 10;
     thickLine(cx+s.x1,cy+s.y1,cx+s.x2,cy+s.y2,roadColor,roadWidth);
   }
@@ -365,7 +365,7 @@ static void drawNavigation() {
   int16_t dx,dy; uint16_t dw,dh;
   gfx->setTextSize(3); gfx->getTextBounds(d,0,0,&dx,&dy,&dw,&dh);
   gfx->setTextColor(WHITE); gfx->setCursor(80+(148-(int)dw)/2,84); gfx->print(d);
-  const char *distanceUnit = nav.imperial ? (longDistance ? "mi" : "ft") : (longDistance ? "km" : "m");
+  const char *distanceUnit = nav.imperial ? (longDistance ? "mi" : "yd") : (longDistance ? "km" : "m");
   gfx->setTextSize(1); gfx->setTextColor(GOLD);
   gfx->getTextBounds(distanceUnit,0,0,&dx,&dy,&dw,&dh);
   gfx->setCursor(80+(148-(int)dw)/2,116); gfx->print(distanceUnit);
@@ -589,8 +589,8 @@ static int32_t readI32LE(const uint8_t *p) {
                    ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24));
 }
 
-// Version 1 remains supported for compatibility. Version 2 adds the
-// authoritative phone GPS position used by the local microSD road layer.
+// Versions 1 and 2 remain supported for compatibility. Version 2 adds phone
+// GPS fields retained in the frame layout; Phone Map Engine V2 does not use them.
 static void parseBinaryPacket(const uint8_t *p, uint16_t length) {
   if (length < 18 || (p[4] < 1 || p[4] > 3)) return;
   const uint16_t headerSize = p[4] == 3 ? 28 : (p[4] == 2 ? 26 : 18);
