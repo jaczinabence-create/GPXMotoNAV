@@ -572,9 +572,11 @@ extension _NavigationActions on _MotoNavScreenState {
       if (isRoundabout) {
         selectedForRoad = List<List<int>>.of(visibleSegments);
       } else {
-        // Keep a 30-pixel total side-road stub, centred on the closest
-        // connected source segment. This is screen-space sizing, so it stays
-        // visually consistent at the current display scale.
+        // Keep up to 30 screen pixels of road extending OUT from the
+        // junction on each available arm. The previous +/-15px centred stub
+        // made perpendicular side roads look like railway sleepers across
+        // the route. A T-junction naturally gets one 30px arm; a crossing
+        // gets up to 30px on both sides.
         final junctionIndex = closestJunctionIndex.clamp(0, projected.length - 2);
         final screenCumulative = List<double>.filled(projected.length, 0.0);
         for (var i = 1; i < projected.length; i++) {
@@ -586,8 +588,6 @@ extension _NavigationActions on _MotoNavScreenState {
             screenCumulative[junctionIndex + 1] - screenCumulative[junctionIndex];
         final junctionScreenChainage = screenCumulative[junctionIndex] +
             junctionSegmentLength * closestJunctionT;
-        final from = max(0.0, junctionScreenChainage - 15.0);
-        final to = min(screenCumulative.last, junctionScreenChainage + 15.0);
 
         List<double> pointAtScreenDistance(double distance) {
           for (var i = 0; i < projected.length - 1; i++) {
@@ -605,26 +605,57 @@ extension _NavigationActions on _MotoNavScreenState {
           return projected.last;
         }
 
-        final clippedRoad = <List<double>>[pointAtScreenDistance(from)];
-        for (var i = 1; i < projected.length - 1; i++) {
-          if (screenCumulative[i] > from && screenCumulative[i] < to) {
-            clippedRoad.add(projected[i]);
+        // Build each arm separately so the junction itself is the inner
+        // endpoint, rather than drawing a short bar through the main route.
+        final clippedRoadArms = <List<List<double>>>[];
+        final before = <List<double>>[
+          pointAtScreenDistance(junctionScreenChainage),
+        ];
+        for (var i = junctionIndex; i >= 0; i--) {
+          if (screenCumulative[i] < junctionScreenChainage &&
+              screenCumulative[i] > junctionScreenChainage - 30.0) {
+            before.add(projected[i]);
           }
         }
-        clippedRoad.add(pointAtScreenDistance(to));
+        final beforeEnd = pointAtScreenDistance(
+            max(0.0, junctionScreenChainage - 30.0));
+        if ((before.last[0] - beforeEnd[0]).abs() > 0.01 ||
+            (before.last[1] - beforeEnd[1]).abs() > 0.01) {
+          before.add(beforeEnd);
+        }
+        if (before.length >= 2) clippedRoadArms.add(before);
+
+        final after = <List<double>>[
+          pointAtScreenDistance(junctionScreenChainage),
+        ];
+        for (var i = junctionIndex + 1; i < projected.length; i++) {
+          if (screenCumulative[i] > junctionScreenChainage &&
+              screenCumulative[i] < junctionScreenChainage + 30.0) {
+            after.add(projected[i]);
+          }
+        }
+        final afterEnd = pointAtScreenDistance(
+            min(screenCumulative.last, junctionScreenChainage + 30.0));
+        if ((after.last[0] - afterEnd[0]).abs() > 0.01 ||
+            (after.last[1] - afterEnd[1]).abs() > 0.01) {
+          after.add(afterEnd);
+        }
+        if (after.length >= 2) clippedRoadArms.add(after);
 
         selectedForRoad = [];
-        for (var i = 0; i < clippedRoad.length - 1; i++) {
-          final a = clippedRoad[i], b = clippedRoad[i + 1];
-          final line = clip(a[0], a[1], b[0], b[1]);
-          if (line == null) continue;
-          final dx = line[2] - line[0], dy = line[3] - line[1];
-          if (dx * dx + dy * dy < 5.0) continue;
-          selectedForRoad.add([
-            way.style,
-            line[0].round(), line[1].round(),
-            line[2].round(), line[3].round(),
-          ]);
+        for (final clippedRoad in clippedRoadArms) {
+          for (var i = 0; i < clippedRoad.length - 1; i++) {
+            final a = clippedRoad[i], b = clippedRoad[i + 1];
+            final line = clip(a[0], a[1], b[0], b[1]);
+            if (line == null) continue;
+            final dx = line[2] - line[0], dy = line[3] - line[1];
+            if (dx * dx + dy * dy < 5.0) continue;
+            selectedForRoad.add([
+              way.style,
+              line[0].round(), line[1].round(),
+              line[2].round(), line[3].round(),
+            ]);
+          }
         }
       }
       if (selectedForRoad.isEmpty) continue;
