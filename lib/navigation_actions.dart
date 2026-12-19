@@ -265,7 +265,7 @@ extension _NavigationActions on _MotoNavScreenState {
          !displayHeading.isFinite || displayHeading < 0 || displayHeading >= 360)) {
       final int headingNext = min(closestIdx + 1, routePoints.length - 1);
       if (routePoints.length > 1) {
-        displayHeading = distCalc.bearing(routePoints[closestIdx], routePoints[headingNext]);
+        displayHeading = _headingAtRouteProgress(currentProgress);
       }
     }
     if (!displayHeading.isFinite) displayHeading = 0;
@@ -372,11 +372,7 @@ extension _NavigationActions on _MotoNavScreenState {
       viewRadiusMeters: 210.0,
     );
 
-    double remMeters = 0;
-    for (int i = closestIdx; i < routePoints.length - 1; i++) {
-      remMeters +=
-          distCalc.as(LengthUnit.Meter, routePoints[i], routePoints[i + 1]);
-    }
+    final remMeters = max(0.0, routeCumulativeMeters.last - currentProgress);
 
     if (mounted) {
       setState(() {
