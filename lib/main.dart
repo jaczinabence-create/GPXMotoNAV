@@ -142,6 +142,8 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
   Timer? tripSaveTimer;
   Timer? navSendTimer;
   Timer? bleReconnectTimer;
+  Timer? gpsDeadReckonTimer;
+  DateTime? lastDeadReckonAt;
   int bleReconnectAttempt = 0;
   bool isSendingNavigation = false;
   bool navUpdateQueued = false;
@@ -188,6 +190,15 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
 
   List<LatLng> routePoints = [];
   List<dynamic> routeSteps = [];
+  List<double> routeCumulativeMeters = [];
+  double routeProgressM = 0.0;
+  DateTime? routeLastMatchAt;
+  DateTime? offRouteSince;
+  DateTime? lastRerouteAt;
+  int offRouteFixCount = 0;
+  bool isRerouting = false;
+  double routeLateralMeters = 0.0;
+  bool routeWrongWay = false;
   double totalRemainingKm = 0.0;
   int totalEtaMin = 0;
 
@@ -260,6 +271,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     _loadPreferences();
     _startThemeMonitor();
     _loadTripHistory();
+    _startGpsDeadReckoning();
   }
 
   @override
@@ -269,6 +281,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     tripSaveTimer?.cancel();
     navSendTimer?.cancel();
     bleReconnectTimer?.cancel();
+    gpsDeadReckonTimer?.cancel();
     searchDebounce?.cancel();
     scanSubscription?.cancel();
     connectionSubscription?.cancel();
