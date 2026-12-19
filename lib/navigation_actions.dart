@@ -250,7 +250,7 @@ extension _NavigationActions on _MotoNavScreenState {
     if (routeCumulativeMeters.length != routePoints.length) {
       _resetRouteTracker();
     }
-    final currentProgress = routeProgressM.clamp(0.0, routeCumulativeMeters.last);
+    final currentProgress = routeProgressM.clamp(0.0, routeCumulativeMeters.last).toDouble();
     final closestIdx = _routeIndexAtProgress(currentProgress);
 
     // Prefer real course-over-ground while moving. At low speed or when the
@@ -315,7 +315,6 @@ extension _NavigationActions on _MotoNavScreenState {
       return bestProgress;
     }
 
-    final currentProgress = routeProgressM;
     if (routeSteps.isNotEmpty) {
       Map<String, dynamic>? nextStep;
       double nextManeuverProgress = routeCumulative.last;
