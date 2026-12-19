@@ -348,6 +348,7 @@ extension _SearchActions on _MotoNavScreenState {
       totalEtaMin = 0;
     });
     mapController.move(currentPos, 15.0);
+    _resetRouteTracker();
     _updateNavigationAndSend();
   }
 
