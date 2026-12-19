@@ -14,6 +14,7 @@ extension _TripActions on _MotoNavScreenState {
         savedTrips = decoded
             .whereType<Map>()
             .map((item) => Map<String, dynamic>.from(item))
+            .take(30)
             .toList();
       });
     } catch (_) {}
@@ -155,7 +156,7 @@ extension _TripActions on _MotoNavScreenState {
     await prefs.remove('active_trip_v1');
     if (!mounted) return;
     setState(() {
-      savedTrips = updated.take(100).toList();
+      savedTrips = updated.take(30).toList();
       isRecordingTrip = false;
       tripStartedAt = null;
       tripStartPosition = null;
@@ -237,7 +238,16 @@ extension _TripActions on _MotoNavScreenState {
                           final pts = raw.whereType<Map>().map((p) => LatLng(
                             (p['lat'] as num).toDouble(), (p['lon'] as num).toDouble())).toList();
                           if (pts.length < 2) return;
-                          setState(() { routePoints = pts; selectedTab = 0; });
+                          setState(() {
+                            routePoints = pts;
+                            routeSteps = [];
+                            destinationPos = null;
+                            destinationName = lang == 'hu' ? 'Mentett útvonal' : 'Saved route';
+                            selectedTab = 0;
+                            totalRemainingKm = 0;
+                            totalEtaMin = 0;
+                          });
+                          _updateNavigationAndSend();
                           mapController.fitCamera(CameraFit.bounds(
                             bounds: LatLngBounds.fromPoints(pts),
                             padding: const EdgeInsets.all(50)));
