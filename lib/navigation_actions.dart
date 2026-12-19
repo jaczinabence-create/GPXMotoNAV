@@ -1,8 +1,33 @@
 part of 'main.dart';
 
 extension _NavigationActions on _MotoNavScreenState {
+  int _coarsenTurnDistance(int distanceMeters, bool imperial) {
+    final rawUnits = imperial
+        ? (distanceMeters * 1.0936133).round()
+        : distanceMeters;
+    final roundedUnits = rawUnits > 500
+        ? (rawUnits ~/ 100) * 100
+        : rawUnits > 50
+            ? (rawUnits ~/ 50) * 50
+            : rawUnits > 25
+                ? 50
+                : rawUnits > 0
+                    ? 25
+                    : 0;
+    return imperial ? (roundedUnits / 1.0936133).round() : roundedUnits;
+  }
+
+  Future<void> _sendNavigationPackets(List<List<int>> packets) async {
+    if (navCharacteristic == null) return;
+    try {
+      for (final packet in packets) {
+        final payload = utf8.encode('!${base64Encode(packet)}');
+        await navCharacteristic!.write(payload, withoutResponse: false);
+      }
+    } catch (_) {}
+  }
+
   Future<void> _updateNavigationAndSend() async {
-    if (routePoints.isEmpty) return;
     if (isSendingNavigation) {
       navUpdateQueued = true;
       return;
@@ -30,7 +55,23 @@ extension _NavigationActions on _MotoNavScreenState {
   }
 
   Future<void> _performNavigationAndSend() async {
-    if (routePoints.isEmpty) return;
+    if (routePoints.isEmpty) {
+      final packets = _encodeNavigationPackets(
+        distanceToTurnM: 0,
+        turnType: 0,
+        remainingKm: 0,
+        speedKmh: isSimulating ? 54 : currentSpeedKmh.round(),
+        imperial: unitSystem == 'imperial',
+        speedLimitKmh: currentSpeedLimitKmh ?? -1,
+        headingDeg: currentHeading,
+        routePoints: const [],
+        roadSegments: const [],
+        latitude: currentPos.latitude,
+        longitude: currentPos.longitude,
+      );
+      await _sendNavigationPackets(packets);
+      return;
+    }
 
     int closestIdx = 0;
     double minDist = double.infinity;
@@ -176,18 +217,10 @@ extension _NavigationActions on _MotoNavScreenState {
       });
     }
 
-    // Keep route calculations precise; only coarsen the displayed value.
-    // Above 500 m: 100 m steps. From 500 m down to 50 m: 50 m steps.
-    // Final approach: 50 -> 25 -> 0, avoiding metre-by-metre flicker.
-    final displayStepDistM = stepDistM > 500
-        ? (stepDistM ~/ 100) * 100
-        : stepDistM > 50
-            ? (stepDistM ~/ 50) * 50
-            : stepDistM > 25
-                ? 50
-                : stepDistM > 0
-                    ? 25
-                    : 0;
+    // Quantise in the selected display unit (metres or yards), then
+    // convert back to metres for the stable BLE protocol field.
+    final displayStepDistM =
+        _coarsenTurnDistance(stepDistM, unitSystem == 'imperial');
 
     final packets = _encodeNavigationPackets(
       distanceToTurnM: displayStepDistM,
@@ -203,16 +236,9 @@ extension _NavigationActions on _MotoNavScreenState {
       longitude: currentPos.longitude,
     );
 
-    if (navCharacteristic != null) {
-      try {
-        // Chunks are sent in order with acknowledged writes. The S3 queues
-        // each frame and swaps the road layer only after the complete set arrives.
-        for (final packet in packets) {
-          final payload = utf8.encode('!${base64Encode(packet)}');
-          await navCharacteristic!.write(payload, withoutResponse: false);
-        }
-      } catch (_) {}
-    }
+    // Chunks are sent in order with acknowledged writes. The S3 queues
+    // each frame and swaps the road layer only after the complete set arrives.
+    await _sendNavigationPackets(packets);
   }
 
   List<List<int>> _projectRouteToDisplay({
