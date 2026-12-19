@@ -1,6 +1,179 @@
 part of 'main.dart';
 
 extension _NavigationActions on _MotoNavScreenState {
+  void _resetRouteTracker() {
+    routeCumulativeMeters = List<double>.filled(routePoints.length, 0.0);
+    const Distance distance = Distance();
+    for (var i = 1; i < routePoints.length; i++) {
+      routeCumulativeMeters[i] = routeCumulativeMeters[i - 1] +
+          distance.as(LengthUnit.Meter, routePoints[i - 1], routePoints[i]);
+    }
+    routeProgressM = 0.0;
+    routeLastMatchAt = null;
+    offRouteSince = null;
+    offRouteFixCount = 0;
+    routeLateralMeters = 0.0;
+    routeWrongWay = false;
+    lastDeadReckonAt = null;
+  }
+
+  int _routeIndexAtProgress(double progress) {
+    if (routeCumulativeMeters.length < 2) return 0;
+    var low = 0, high = routeCumulativeMeters.length - 1;
+    while (low < high) {
+      final mid = (low + high) ~/ 2;
+      if (routeCumulativeMeters[mid] < progress) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    return max(0, low - 1);
+  }
+
+  LatLng _pointAtRouteProgress(double progress) {
+    if (routePoints.isEmpty) return currentPos;
+    if (routePoints.length == 1 || routeCumulativeMeters.length != routePoints.length) {
+      return routePoints.first;
+    }
+    final index = _routeIndexAtProgress(progress.clamp(0.0, routeCumulativeMeters.last));
+    final start = routeCumulativeMeters[index];
+    final end = routeCumulativeMeters[index + 1];
+    final t = end <= start ? 0.0 : ((progress - start) / (end - start)).clamp(0.0, 1.0);
+    final a = routePoints[index], b = routePoints[index + 1];
+    return LatLng(
+      a.latitude + (b.latitude - a.latitude) * t,
+      a.longitude + (b.longitude - a.longitude) * t,
+    );
+  }
+
+  double _headingAtRouteProgress(double progress) {
+    if (routePoints.length < 2) return currentHeading;
+    final i = _routeIndexAtProgress(progress.clamp(0.0, routeCumulativeMeters.last));
+    return const Distance().bearing(routePoints[i], routePoints[i + 1]);
+  }
+
+  void _updateRouteProgressFromFix({
+    required LatLng position,
+    required double speedMps,
+    required double headingDeg,
+    required double accuracyM,
+    required DateTime timestamp,
+  }) {
+    if (routePoints.length < 2) return;
+    if (routeCumulativeMeters.length != routePoints.length) _resetRouteTracker();
+
+    final previousMatch = routeLastMatchAt;
+    final gapSeconds = previousMatch == null
+        ? 0.0
+        : timestamp.difference(previousMatch).inMilliseconds / 1000.0;
+    final from = previousMatch == null
+        ? 0.0
+        : max(0.0, routeProgressM - (gapSeconds > 3.0 ? 1000.0 : 80.0));
+    final to = min(routeCumulativeMeters.last,
+        previousMatch == null ? 1500.0 : routeProgressM + max(180.0, speedMps * max(1.0, gapSeconds) * 2.0 + 100.0));
+
+    const double metersPerLat = 111320.0;
+    final metersPerLon = metersPerLat * cos(position.latitude * pi / 180.0);
+    double bestScore = double.infinity;
+    double bestLateral = double.infinity;
+    double bestProgress = routeProgressM;
+    double bestHeadingDifference = 0.0;
+
+    for (var i = 0; i < routePoints.length - 1; i++) {
+      final segStart = routeCumulativeMeters[i];
+      final segEnd = routeCumulativeMeters[i + 1];
+      if (segEnd < from || segStart > to || segEnd <= segStart) continue;
+      final a = routePoints[i], b = routePoints[i + 1];
+      final ax = (a.longitude - position.longitude) * metersPerLon;
+      final ay = (a.latitude - position.latitude) * metersPerLat;
+      final bx = (b.longitude - position.longitude) * metersPerLon;
+      final by = (b.latitude - position.latitude) * metersPerLat;
+      final vx = bx - ax, vy = by - ay;
+      final length2 = vx * vx + vy * vy;
+      final t = length2 < 1e-9 ? 0.0 : (-(ax * vx + ay * vy) / length2).clamp(0.0, 1.0);
+      final ex = ax + vx * t, ey = ay + vy * t;
+      final lateral = sqrt(ex * ex + ey * ey);
+      final candidateProgress = segStart + (segEnd - segStart) * t;
+      final roadHeading = const Distance().bearing(a, b);
+      final rawDiff = (roadHeading - headingDeg).abs() % 360.0;
+      final angleDiff = min(rawDiff, 360.0 - rawDiff);
+      final headingDifference = min(angleDiff, 180.0 - angleDiff);
+      final headingPenalty = speedMps > 3.0 ? headingDifference * 0.65 : 0.0;
+      final score = lateral + headingPenalty +
+          (candidateProgress < routeProgressM ? (routeProgressM - candidateProgress) * 0.12 : 0.0);
+      if (score < bestScore) {
+        bestScore = score;
+        bestLateral = lateral;
+        bestProgress = candidateProgress;
+        bestHeadingDifference = headingDifference;
+      }
+    }
+
+    final threshold = max(60.0, accuracyM + 30.0);
+    routeLateralMeters = bestLateral;
+    routeWrongWay = bestLateral <= threshold && speedMps > 3.0 &&
+        bestHeadingDifference > 120.0;
+    final matched = bestLateral <= threshold && !routeWrongWay;
+
+    if (matched) {
+      routeProgressM = max(routeProgressM, bestProgress);
+      routeLastMatchAt = timestamp;
+      offRouteSince = null;
+      offRouteFixCount = 0;
+    } else {
+      offRouteSince ??= timestamp;
+      offRouteFixCount++;
+      if (!isSimulating && offRouteFixCount >= 3 &&
+          timestamp.difference(offRouteSince!).inSeconds >= 4) {
+        _maybeRerouteAutomatically();
+      }
+    }
+  }
+
+  Future<void> _maybeRerouteAutomatically() async {
+    if (isRerouting || isSimulating || destinationPos == null ||
+        routePoints.length < 2) return;
+    final now = DateTime.now();
+    if (lastRerouteAt != null && now.difference(lastRerouteAt!).inSeconds < 15) return;
+    isRerouting = true;
+    lastRerouteAt = now;
+    try {
+      await _routeToDestination(
+        destinationPos!,
+        destinationName ?? (lang == 'hu' ? 'Újratervezett útvonal' : 'Recalculated route'),
+        isReroute: true,
+      );
+    } finally {
+      isRerouting = false;
+    }
+  }
+
+  void _startGpsDeadReckoning() {
+    gpsDeadReckonTimer?.cancel();
+    gpsDeadReckonTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted || isSimulating || routePoints.length < 2 ||
+          lastAcceptedGpsTime == null || currentSpeedKmh < 5.0) return;
+      final now = DateTime.now();
+      final gpsAge = now.difference(lastAcceptedGpsTime!).inSeconds;
+      if (gpsAge < 2 || gpsAge > 10) {
+        if (gpsAge > 10) lastDeadReckonAt = null;
+        return;
+      }
+      final base = lastDeadReckonAt ?? lastAcceptedGpsTime!;
+      final elapsed = now.difference(base).inMilliseconds / 1000.0;
+      if (elapsed <= 0 || elapsed > 2.0) return;
+      lastDeadReckonAt = now;
+      routeProgressM = min(routeCumulativeMeters.last,
+          routeProgressM + (currentSpeedKmh / 3.6) * elapsed);
+      final predicted = _pointAtRouteProgress(routeProgressM);
+      currentPos = predicted;
+      currentHeading = _headingAtRouteProgress(routeProgressM);
+      hasValidGpsHeading = true;
+      _updateNavigationAndSend();
+    });
+  }
+
   int _coarsenTurnDistance(int distanceMeters, bool imperial) {
     final rawUnits = imperial
         ? (distanceMeters * 1.0936133).round()
@@ -73,17 +246,12 @@ extension _NavigationActions on _MotoNavScreenState {
       return;
     }
 
-    int closestIdx = 0;
-    double minDist = double.infinity;
     const Distance distCalc = Distance();
-
-    for (int i = 0; i < routePoints.length; i++) {
-      double d = distCalc.as(LengthUnit.Meter, currentPos, routePoints[i]);
-      if (d < minDist) {
-        minDist = d;
-        closestIdx = i;
-      }
+    if (routeCumulativeMeters.length != routePoints.length) {
+      _resetRouteTracker();
     }
+    final currentProgress = routeProgressM.clamp(0.0, routeCumulativeMeters.last);
+    final closestIdx = _routeIndexAtProgress(currentProgress);
 
     // Prefer real course-over-ground while moving. At low speed or when the
     // location provider reports an invalid heading, derive orientation from
@@ -147,7 +315,6 @@ extension _NavigationActions on _MotoNavScreenState {
       return bestProgress;
     }
 
-    final currentProgress = progressOnRoute(currentPos);
     if (routeSteps.isNotEmpty) {
       Map<String, dynamic>? nextStep;
       double nextManeuverProgress = routeCumulative.last;
