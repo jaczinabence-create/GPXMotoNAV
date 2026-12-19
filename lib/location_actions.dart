@@ -79,6 +79,14 @@ extension _LocationActions on _MotoNavScreenState {
           if (hasValidGpsHeading) currentHeading = pos.heading;
           currentSpeedKmh = max(0.0, pos.speed * 3.6);
         });
+        lastDeadReckonAt = null;
+        _updateRouteProgressFromFix(
+          position: candidate,
+          speedMps: max(0.0, pos.speed),
+          headingDeg: hasValidGpsHeading ? pos.heading : currentHeading,
+          accuracyM: pos.accuracy,
+          timestamp: now,
+        );
         _updateGpsTelemetry(pos);
         _recordTripPosition(pos);
         _fetchNearbyRoadsIfNeeded(currentPos);
