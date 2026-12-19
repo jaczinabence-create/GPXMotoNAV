@@ -244,16 +244,30 @@ static void footer() {
     gfx->setCursor(x - 12, 454); gfx->print(labels[i]);
   }
 }
+// Draw one filled stroke, not a stack of offset one-pixel lines.
+ // The quad provides the actual width; endpoint discs make caps and joins
+ // continuous when consecutive route/road segments meet.
 static void thickLine(int x1, int y1, int x2, int y2, uint16_t color, int thickness=3) {
-  const float dx = x2 - x1, dy = y2 - y1;
-  const float length = sqrtf(dx*dx + dy*dy);
-  if (length < 0.5f) { gfx->fillCircle(x1, y1, thickness/2, color); return; }
-  for (int i=0; i<thickness; i++) {
-    const float shift = i - (thickness-1) * 0.5f;
-    const int sx = (int)roundf((-dy / length) * shift);
-    const int sy = (int)roundf((dx / length) * shift);
-    gfx->drawLine(x1+sx,y1+sy,x2+sx,y2+sy,color);
+  const float dx = (float)x2 - x1, dy = (float)y2 - y1;
+  const float length = sqrtf(dx * dx + dy * dy);
+  const int radius = max(1, thickness / 2);
+  if (length < 0.5f) {
+    gfx->fillCircle(x1, y1, radius, color);
+    return;
   }
+
+  const float half = thickness * 0.5f;
+  const float nx = -dy / length * half;
+  const float ny =  dx / length * half;
+  const int ax = (int)roundf(x1 + nx), ay = (int)roundf(y1 + ny);
+  const int bx = (int)roundf(x1 - nx), by = (int)roundf(y1 - ny);
+  const int cx = (int)roundf(x2 + nx), cy = (int)roundf(y2 + ny);
+  const int dx2 = (int)roundf(x2 - nx), dy2 = (int)roundf(y2 - ny);
+
+  gfx->fillTriangle(ax, ay, bx, by, cx, cy, color);
+  gfx->fillTriangle(bx, by, cx, cy, dx2, dy2, color);
+  gfx->fillCircle(x1, y1, radius, color);
+  gfx->fillCircle(x2, y2, radius, color);
 }
 static void turnArrow(int type, int cx, int cy) {
   if (type == 3) {
@@ -329,8 +343,6 @@ static void drawNavigation() {
     const int x1=cx+nav.route[i-1].x, y1=cy+nav.route[i-1].y;
     const int x2=cx+nav.route[i].x, y2=cy+nav.route[i].y;
     thickLine(x1,y1,x2,y2,WHITE,15);
-    gfx->fillCircle(x1,y1,7,WHITE);
-    gfx->fillCircle(x2,y2,7,WHITE);
   }
   // A single forward-pointing rider chevron; remove the old combined circle/arrow.
   // Dark outer silhouette keeps the white marker readable over the route.
