@@ -37,10 +37,20 @@ extension _ExtraRideActions on _MotoNavScreenState {
 
   Future<void> _exportTripGpx(Map<String, dynamic> trip) async {
     final gpx = _makeGpxExport(trip);
-    await Clipboard.setData(ClipboardData(text: gpx));
-    if (!mounted) return;
+    final started = DateTime.tryParse(trip['startedAt']?.toString() ?? '');
+    final stamp = started == null
+        ? 'ride'
+        : '${started.year}${started.month.toString().padLeft(2, '0')}${started.day.toString().padLeft(2, '0')}';
+    final path = await FilePicker.platform.saveFile(
+      dialogTitle: lang == 'hu' ? 'GPX útvonal mentése' : 'Save GPX route',
+      fileName: 'GPXMotoNAV_$stamp.gpx',
+      type: FileType.custom,
+      allowedExtensions: ['gpx'],
+      bytes: Uint8List.fromList(utf8.encode(gpx)),
+    );
+    if (!mounted || path == null) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
-      lang == 'hu' ? 'GPX útvonal a vágólapra másolva.' : 'GPX route copied to clipboard.')));
+      lang == 'hu' ? 'GPX fájl elmentve.' : 'GPX file saved.')));
   }
 
   Future<void> _importGpxDialog() async {
@@ -63,17 +73,33 @@ extension _ExtraRideActions on _MotoNavScreenState {
     if (accepted != true) { controller.dispose(); return; }
     try {
       final xml = controller.text;
-      final matches = RegExp(r'<trkpt\s+lat="([^"]+)"\s+lon="([^"]+)"[^>]*>').allMatches(xml);
+      final pointTags = RegExp(r'<(?:[A-Za-z_][\w.-]*:)?trkpt\b([^>]*)>',
+          caseSensitive: false).allMatches(xml);
       final points = <LatLng>[];
-      for (final match in matches) {
-        final lat = double.tryParse(match.group(1) ?? '');
-        final lon = double.tryParse(match.group(2) ?? '');
-        if (lat != null && lon != null && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180) {
+      for (final tag in pointTags) {
+        final attributes = tag.group(1) ?? '';
+        final latMatch = RegExp(r"""\blat\s*=\s*["']([^"']+)["']""",
+            caseSensitive: false).firstMatch(attributes);
+        final lonMatch = RegExp(r"""\blon\s*=\s*["']([^"']+)["']""",
+            caseSensitive: false).firstMatch(attributes);
+        final lat = double.tryParse(latMatch?.group(1) ?? '');
+        final lon = double.tryParse(lonMatch?.group(1) ?? '');
+        if (lat != null && lon != null && lat.isFinite && lon.isFinite &&
+            lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180) {
           points.add(LatLng(lat, lon));
         }
       }
       if (points.length < 2) throw const FormatException('No track points');
-      setState(() { routePoints = points; selectedTab = 0; });
+      setState(() {
+        routePoints = points;
+        routeSteps = [];
+        destinationPos = null;
+        destinationName = lang == 'hu' ? 'Importált GPX útvonal' : 'Imported GPX route';
+        totalRemainingKm = 0;
+        totalEtaMin = 0;
+        selectedTab = 0;
+      });
+      _updateNavigationAndSend();
       mapController.fitCamera(CameraFit.bounds(bounds: LatLngBounds.fromPoints(points), padding: const EdgeInsets.all(50)));
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
         isHu ? '${points.length} GPX pont betöltve.' : '${points.length} GPX points loaded.')));
