@@ -339,7 +339,7 @@ extension _NavigationActions on _MotoNavScreenState {
     final double headingRad = headingDeg * pi / 180.0;
     final cosH = cos(headingRad), sinH = sin(headingRad);
     final scale = 175.0 / viewRadiusMeters;
-    const double connectionToleranceM = 18.0;
+    const double connectionToleranceM = 8.0;
     const double parallelAngleCos = 0.906307787; // cos(25 degrees)
 
     // Limit route comparisons to segments whose bounding boxes touch the
@@ -388,17 +388,44 @@ extension _NavigationActions on _MotoNavScreenState {
     double cross(double x1, double y1, double x2, double y2) =>
         x1 * y2 - y1 * x2;
 
-    bool intersects(
-      double ax, double ay, double bx, double by,
-      double cx, double cy, double dx, double dy,
-    ) {
-      final abx = bx - ax, aby = by - ay;
-      final cdx = dx - cx, cdy = dy - cy;
-      final denom = cross(abx, aby, cdx, cdy);
-      if (denom.abs() < 1e-9) return false;
-      final t = cross(cx - ax, cy - ay, cdx, cdy) / denom;
-      final u = cross(cx - ax, cy - ay, abx, aby) / denom;
-      return t >= 0 && t <= 1 && u >= 0 && u <= 1;
+    // Returns the position along a side-road segment where it truly crosses
+    // the route, or where a short T-junction gap closes. Null means unrelated.
+    double? connectionPosition(double ax, double ay, double bx, double by) {
+      final wx = bx - ax, wy = by - ay;
+      final wayLength = sqrt(wx * wx + wy * wy);
+      if (wayLength < 1e-6) return null;
+
+      double? bestT;
+      var bestGap = double.infinity;
+      for (final route in routeSegments) {
+        final rx = route.bx - route.ax, ry = route.by - route.ay;
+        final denom = cross(wx, wy, rx, ry);
+        if (denom.abs() >= 1e-9) {
+          final qx = route.ax - ax, qy = route.ay - ay;
+          final t = cross(qx, qy, rx, ry) / denom;
+          final u = cross(qx, qy, wx, wy) / denom;
+          if (t >= 0 && t <= 1 && u >= 0 && u <= 1) return t;
+        }
+
+        // Vector data sometimes leaves a small gap at a T-junction. Only
+        // bridge a close endpoint and reject nearly parallel neighbours.
+        final startGap = pointSegmentDistance(
+            ax, ay, route.ax, route.ay, route.bx, route.by);
+        final endGap = pointSegmentDistance(
+            bx, by, route.ax, route.ay, route.bx, route.by);
+        final gap = min(startGap, endGap);
+        if (gap > connectionToleranceM || gap >= bestGap) continue;
+
+        final routeLength = sqrt(rx * rx + ry * ry);
+        if (routeLength < 1e-6) continue;
+        final alignment = ((rx * wx + ry * wy) /
+            (routeLength * wayLength)).abs();
+        if (alignment >= parallelAngleCos) continue;
+
+        bestGap = gap;
+        bestT = startGap <= endGap ? 0.0 : 1.0;
+      }
+      return bestT;
     }
 
     double distanceToRoute(double px, double py) {
@@ -409,29 +436,6 @@ extension _NavigationActions on _MotoNavScreenState {
         if (best <= connectionToleranceM) break;
       }
       return best;
-    }
-
-    bool connectedSegment(double ax, double ay, double bx, double by) {
-      for (final route in routeSegments) {
-        if (intersects(ax, ay, bx, by,
-            route.ax, route.ay, route.bx, route.by)) return true;
-
-        // T-junctions often end just short of the route in vector data.
-        // Accept a near endpoint only when the roads are not parallel.
-        final endpointDistance = min(
-          pointSegmentDistance(ax, ay, route.ax, route.ay, route.bx, route.by),
-          pointSegmentDistance(bx, by, route.ax, route.ay, route.bx, route.by));
-        if (endpointDistance > connectionToleranceM) continue;
-        final rx = route.bx - route.ax, ry = route.by - route.ay;
-        final wx = bx - ax, wy = by - ay;
-        final routeLength = sqrt(rx * rx + ry * ry);
-        final wayLength = sqrt(wx * wx + wy * wy);
-        if (routeLength < 1e-6 || wayLength < 1e-6) continue;
-        final alignment = ((rx * wx + ry * wy) /
-            (routeLength * wayLength)).abs();
-        if (alignment < parallelAngleCos) return true;
-      }
-      return false;
     }
 
     List<double> project(LatLng point) {
@@ -483,21 +487,24 @@ extension _NavigationActions on _MotoNavScreenState {
 
       final visibleSegments = <({int index, List<int> segment})>[];
       var minRiderDistance = double.infinity;
-      var closestVisibleIndex = 0;
-      var closestVisibleDistance = double.infinity;
-      var isConnected = false;
       var closestJunctionIndex = -1;
+      var closestJunctionT = 0.0;
       var closestJunctionRiderDistance = double.infinity;
 
       for (var i = 0; i < way.points.length - 1; i++) {
         final (ax, ay) = local[i];
         final (bx, by) = local[i + 1];
         final riderDistance = pointSegmentDistance(0, 0, ax, ay, bx, by);
-        if (connectedSegment(ax, ay, bx, by)) {
-          isConnected = true;
-          if (riderDistance < closestJunctionRiderDistance) {
-            closestJunctionRiderDistance = riderDistance;
+        final junctionT = connectionPosition(ax, ay, bx, by);
+        if (junctionT != null) {
+          final junctionX = ax + (bx - ax) * junctionT;
+          final junctionY = ay + (by - ay) * junctionT;
+          final junctionRiderDistance =
+              sqrt(junctionX * junctionX + junctionY * junctionY);
+          if (junctionRiderDistance < closestJunctionRiderDistance) {
+            closestJunctionRiderDistance = junctionRiderDistance;
             closestJunctionIndex = i;
+            closestJunctionT = junctionT;
           }
         }
         minRiderDistance = min(minRiderDistance, riderDistance);
@@ -506,12 +513,6 @@ extension _NavigationActions on _MotoNavScreenState {
         if (line == null) continue;
         final dx = line[2] - line[0], dy = line[3] - line[1];
         if (dx * dx + dy * dy < 5.0) continue;
-        final routeDistance = min(
-          distanceToRoute(ax, ay), distanceToRoute(bx, by));
-        if (routeDistance < closestVisibleDistance) {
-          closestVisibleDistance = routeDistance;
-          closestVisibleIndex = visibleSegments.length;
-        }
         visibleSegments.add((
           index: i,
           segment: [
@@ -522,20 +523,7 @@ extension _NavigationActions on _MotoNavScreenState {
         ));
       }
 
-      if (!isConnected || visibleSegments.isEmpty) continue;
-
-      // Anchor the retained geometry to the actual junction/crossing, rather
-      // than to a distant endpoint of a long road feature.
-      if (closestJunctionIndex >= 0) {
-        var nearestVisible = double.infinity;
-        for (var i = 0; i < visibleSegments.length; i++) {
-          final distance = (visibleSegments[i].index - closestJunctionIndex).abs().toDouble();
-          if (distance < nearestVisible) {
-            nearestVisible = distance;
-            closestVisibleIndex = i;
-          }
-        }
-      }
+      if (closestJunctionIndex < 0 || visibleSegments.isEmpty) continue;
 
       // Keep complete roundabouts: closed road geometries are intentional
       // loops and must not be cut down to a tiny junction stub.
@@ -568,8 +556,10 @@ extension _NavigationActions on _MotoNavScreenState {
           final dy = projected[i][1] - projected[i - 1][1];
           screenCumulative[i] = screenCumulative[i - 1] + sqrt(dx * dx + dy * dy);
         }
-        final junctionScreenChainage =
-            (screenCumulative[junctionIndex] + screenCumulative[junctionIndex + 1]) * 0.5;
+        final junctionSegmentLength =
+            screenCumulative[junctionIndex + 1] - screenCumulative[junctionIndex];
+        final junctionScreenChainage = screenCumulative[junctionIndex] +
+            junctionSegmentLength * closestJunctionT;
         final from = max(0.0, junctionScreenChainage - 15.0);
         final to = min(screenCumulative.last, junctionScreenChainage + 15.0);
 
