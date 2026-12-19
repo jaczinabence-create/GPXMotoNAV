@@ -24,9 +24,9 @@ static constexpr char SERVICE_UUID[] = "4fafc201-1fb5-459e-8fcc-c5c9c331914b";
 static constexpr char CHARACTERISTIC_UUID[] = "beb5483e-36e1-4688-b7f5-ea07361b26a8";
 static constexpr char DEVICE_NAME[] = "GPXMotoNAV-ESP32";
 
-static constexpr uint16_t BLACK = 0x0000, PANEL = 0x1082, GOLD = 0xD6A5;
+static constexpr uint16_t BLACK = 0x0000, GOLD = 0xD6A5;
 static constexpr uint16_t WHITE = 0xFFFF, MUTED = 0x9CF3, GREEN = 0x7E8C;
-static constexpr uint16_t RED = 0xF986, ROAD = 0x4208, ROUTE = 0x5FEF;
+static constexpr uint16_t RED = 0xF986;
 
 Arduino_DataBus *displayBus = new Arduino_ESP32QSPI(
   LCD_CS, LCD_SCLK, LCD_SDIO0, LCD_SDIO1, LCD_SDIO2, LCD_SDIO3);
@@ -357,7 +357,7 @@ static void drawNavigation() {
   const bool longDistance = nav.imperial ? nav.distanceM >= 1609 : nav.distanceM >= 1000;
   if(nav.imperial) {
     if(longDistance) snprintf(d,sizeof(d),"%.1f",nav.distanceM/1609.344f);
-    else snprintf(d,sizeof(d),"%d",(int)round(nav.distanceM*3.28084f));
+    else snprintf(d,sizeof(d),"%d",(int)round(nav.distanceM*1.0936133f));
   } else {
     if(longDistance) snprintf(d,sizeof(d),"%.1f",nav.distanceM/1000.0f);
     else snprintf(d,sizeof(d),"%d",nav.distanceM);
@@ -372,7 +372,7 @@ static void drawNavigation() {
 
   turnArrow(nav.turnType,312,85);
   gfx->setTextSize(1); gfx->setTextColor(GOLD); gfx->setCursor(252,114);
-  if(nav.imperial && nav.distanceM < 1609) gfx->printf("%d ft",(int)round(nav.distanceM*3.28084f));
+  if(nav.imperial && nav.distanceM < 1609) gfx->printf("%d yd",(int)round(nav.distanceM*1.0936133f));
   else if(nav.imperial) gfx->printf("%.1f mi",nav.distanceM/1609.344f);
   else if(nav.distanceM >= 1000) gfx->printf("%.1f km",nav.distanceM/1000.0f);
   else gfx->printf("%d m",nav.distanceM);
