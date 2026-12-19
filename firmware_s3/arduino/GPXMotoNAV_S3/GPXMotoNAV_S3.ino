@@ -320,7 +320,7 @@ static void drawNavigation() {
                                s.style == 1 ? 0x3186 : 0x2104;
     // Background/local roads need to remain clearly visible on the 466px
     // AMOLED. Keep the route itself visually dominant at 12px.
-    constexpr uint8_t roadWidth = 6;
+    constexpr uint8_t roadWidth = 10;
     thickLine(cx+s.x1,cy+s.y1,cx+s.x2,cy+s.y2,roadColor,roadWidth);
   }
   // Beeline-inspired route: a single solid white stroke with rounded joins.
@@ -328,9 +328,9 @@ static void drawNavigation() {
   for (uint8_t i=1;i<nav.routeCount;i++) {
     const int x1=cx+nav.route[i-1].x, y1=cy+nav.route[i-1].y;
     const int x2=cx+nav.route[i].x, y2=cy+nav.route[i].y;
-    thickLine(x1,y1,x2,y2,WHITE,12);
-    gfx->fillCircle(x1,y1,6,WHITE);
-    gfx->fillCircle(x2,y2,6,WHITE);
+    thickLine(x1,y1,x2,y2,WHITE,15);
+    gfx->fillCircle(x1,y1,7,WHITE);
+    gfx->fillCircle(x2,y2,7,WHITE);
   }
   // A single forward-pointing rider chevron; remove the old combined circle/arrow.
   // Dark outer silhouette keeps the white marker readable over the route.
