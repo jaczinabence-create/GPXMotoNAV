@@ -396,7 +396,7 @@ extension _NavigationActions on _MotoNavScreenState {
       if (wayLength < 1e-6) return null;
 
       double? bestT;
-      var bestGap = double.infinity;
+      var bestRiderDistance = double.infinity;
       for (final route in routeSegments) {
         final rx = route.bx - route.ax, ry = route.by - route.ay;
         final denom = cross(wx, wy, rx, ry);
@@ -404,7 +404,15 @@ extension _NavigationActions on _MotoNavScreenState {
           final qx = route.ax - ax, qy = route.ay - ay;
           final t = cross(qx, qy, rx, ry) / denom;
           final u = cross(qx, qy, wx, wy) / denom;
-          if (t >= 0 && t <= 1 && u >= 0 && u <= 1) return t;
+          if (t >= 0 && t <= 1 && u >= 0 && u <= 1) {
+            final ix = ax + wx * t, iy = ay + wy * t;
+            final riderDistance = sqrt(ix * ix + iy * iy);
+            if (riderDistance < bestRiderDistance) {
+              bestRiderDistance = riderDistance;
+              bestT = t;
+            }
+            continue;
+          }
         }
 
         // Vector data sometimes leaves a small gap at a T-junction. Only
@@ -414,7 +422,7 @@ extension _NavigationActions on _MotoNavScreenState {
         final endGap = pointSegmentDistance(
             bx, by, route.ax, route.ay, route.bx, route.by);
         final gap = min(startGap, endGap);
-        if (gap > connectionToleranceM || gap >= bestGap) continue;
+        if (gap > connectionToleranceM) continue;
 
         final routeLength = sqrt(rx * rx + ry * ry);
         if (routeLength < 1e-6) continue;
@@ -422,8 +430,15 @@ extension _NavigationActions on _MotoNavScreenState {
             (routeLength * wayLength)).abs();
         if (alignment >= parallelAngleCos) continue;
 
-        bestGap = gap;
-        bestT = startGap <= endGap ? 0.0 : 1.0;
+        final candidateT = startGap <= endGap ? 0.0 : 1.0;
+        final candidateX = ax + wx * candidateT;
+        final candidateY = ay + wy * candidateT;
+        final riderDistance =
+            sqrt(candidateX * candidateX + candidateY * candidateY);
+        if (riderDistance < bestRiderDistance) {
+          bestRiderDistance = riderDistance;
+          bestT = candidateT;
+        }
       }
       return bestT;
     }
