@@ -315,6 +315,7 @@ extension _NavigationActions on _MotoNavScreenState {
       return bestProgress;
     }
 
+    final currentProgress = routeProgressM;
     if (routeSteps.isNotEmpty) {
       Map<String, dynamic>? nextStep;
       double nextManeuverProgress = routeCumulative.last;
