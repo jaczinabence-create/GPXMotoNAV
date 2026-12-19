@@ -206,7 +206,7 @@ extension _SearchActions on _MotoNavScreenState {
       if (raw is! Map) continue;
       final maneuver = Map<String, dynamic>.from(raw);
       final shapeIndex = (maneuver['begin_shape_index'] as num?)?.toInt() ?? 0;
-      final point = points[shapeIndex.clamp(0, points.length - 1)];
+      final point = points[shapeIndex.clamp(0, points.length - 1).toInt()];
       final type = (maneuver['type'] as num?)?.toInt() ?? 17;
       final modifier = switch (type) {
         9 || 18 || 20 || 23 || 37 => 'slight right',
