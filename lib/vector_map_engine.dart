@@ -338,13 +338,10 @@ class VectorRoadTileEngine {
     if (roadClass == 'secondary' || roadClass == 'secondary_link' ||
         roadClass == 'tertiary' || roadClass == 'tertiary_link' ||
         roadClass == 'minor') return 1;
-    // OpenFreeMap uses separate classes for the residential and local
-    // streets that make up most neighbourhood roads. Keep these too.
-    if (roadClass == 'service' || roadClass == 'track' ||
-        roadClass == 'residential' || roadClass == 'unclassified' ||
-        roadClass == 'living_street' || roadClass == 'road' ||
-        roadClass == 'street' || roadClass == 'pedestrian' ||
-        roadClass == 'path' || roadClass == 'cycleway') return 0;
+    // Keep public motor-vehicle streets, but exclude service/access roads,
+    // driveways, parking aisles, pedestrian ways and cycleways. Generic
+    // "road"/"street" classes are omitted because their access is ambiguous.
+    if (roadClass == 'residential' || roadClass == 'unclassified') return 0;
     return -1;
   }
 
