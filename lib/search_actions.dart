@@ -124,55 +124,213 @@ extension _SearchActions on _MotoNavScreenState {
     }
   }
 
-  Future<void> _routeToDestination(LatLng destLatLng, String label) async {
-    FocusScope.of(context).unfocus();
-    setState(() {
-      suggestions = [];
-      isSearchFocused = false;
-      destinationPos = destLatLng;
-      destinationName = label;
-      searchController.text = label;
-    });
-
-    final dirUrl = Uri.parse(
-        "https://api.mapbox.com/directions/v5/mapbox/driving/${currentPos.longitude},${currentPos.latitude};${destLatLng.longitude},${destLatLng.latitude}?geometries=geojson&overview=full&steps=true&language=$lang&access_token=$mapboxToken");
-    final dirRes = await http.get(dirUrl);
-    if (dirRes.statusCode != 200) return;
-
-    final dirData = jsonDecode(dirRes.body);
-    final routes = dirData['routes'] as List;
-    if (routes.isEmpty) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(t('addr_not_found'))),
-        );
+  List<LatLng> _decodeValhallaPolyline6(String encoded) {
+    final points = <LatLng>[];
+    var index = 0, lat = 0, lon = 0;
+    while (index < encoded.length) {
+      final delta = <int>[];
+      for (var coordinate = 0; coordinate < 2; coordinate++) {
+        var result = 0, shift = 0, byte = 0;
+        do {
+          if (index >= encoded.length) throw const FormatException('Invalid Valhalla shape');
+          byte = encoded.codeUnitAt(index++) - 63;
+          result |= (byte & 0x1f) << shift;
+          shift += 5;
+        } while (byte >= 0x20);
+        delta.add((result & 1) != 0 ? ~(result >> 1) : (result >> 1));
       }
-      return;
+      lat += delta[0];
+      lon += delta[1];
+      points.add(LatLng(lat / 1e6, lon / 1e6));
     }
+    return points;
+  }
 
+  Future<Map<String, dynamic>> _fetchValhallaMotorcycleRoute(
+    LatLng origin,
+    LatLng destination,
+  ) async {
+    final start = <String, dynamic>{
+      'lat': origin.latitude,
+      'lon': origin.longitude,
+    };
+    if (hasValidGpsHeading && currentSpeedKmh > 5) {
+      start['heading'] = currentHeading.round();
+      start['heading_tolerance'] = 45;
+      start['radius'] = 50;
+    }
+    final request = {
+      'locations': [
+        start,
+        {'lat': destination.latitude, 'lon': destination.longitude},
+      ],
+      'costing': 'motorcycle',
+      'costing_options': {
+        'motorcycle': {
+          'use_highways': 0.35,
+          'use_trails': 0.0,
+          'use_ferry': 0.2,
+          'use_curvature': 0.65,
+        },
+      },
+      'directions_options': {
+        'units': 'kilometers',
+        'language': lang == 'hu' ? 'hu-HU' : 'en-US',
+      },
+    };
+    final uri = Uri.https('valhalla1.openstreetmap.de', '/route', {
+      'json': jsonEncode(request),
+    });
+    final response = await http.get(uri, headers: {
+      'User-Agent': 'GPXMotoNAV/1.3.0 (https://github.com/jaczinabence-create/GPXMotoNAV)',
+      'X-Client-Id': 'GPXMotoNAV',
+    }).timeout(const Duration(seconds: 25));
+    if (response.statusCode != 200) {
+      throw Exception('Valhalla HTTP ${response.statusCode}');
+    }
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    final trip = data['trip'] as Map<String, dynamic>?;
+    if (trip == null || (trip['status'] is num && trip['status'] != 0)) {
+      throw Exception((trip?['status_message'] ?? 'No motorcycle route').toString());
+    }
+    final legs = trip['legs'] as List? ?? const [];
+    if (legs.isEmpty) throw Exception('Valhalla returned no route legs');
+    final leg = Map<String, dynamic>.from(legs.first as Map);
+    final shape = leg['shape']?.toString() ?? '';
+    final points = _decodeValhallaPolyline6(shape);
+    if (points.length < 2) throw Exception('Valhalla route geometry is empty');
+
+    final steps = <dynamic>[];
+    final maneuvers = leg['maneuvers'] as List? ?? const [];
+    for (final raw in maneuvers) {
+      if (raw is! Map) continue;
+      final maneuver = Map<String, dynamic>.from(raw);
+      final shapeIndex = (maneuver['begin_shape_index'] as num?)?.toInt() ?? 0;
+      final point = points[shapeIndex.clamp(0, points.length - 1)];
+      final type = (maneuver['type'] as num?)?.toInt() ?? 17;
+      final modifier = switch (type) {
+        9 || 18 || 20 || 23 || 37 => 'slight right',
+        10 => 'right',
+        11 => 'sharp right',
+        12 || 13 => 'uturn',
+        14 => 'sharp left',
+        15 => 'left',
+        16 || 19 || 21 || 24 || 38 => 'slight left',
+        4 || 5 || 6 => 'straight',
+        _ => 'straight',
+      };
+      steps.add({
+        'maneuver': {
+          'location': [point.longitude, point.latitude],
+          'modifier': modifier,
+          'type': (type == 4 || type == 5 || type == 6) ? 'arrive' : 'turn',
+        },
+      });
+    }
+    if (steps.isEmpty ||
+        ((steps.last as Map)['maneuver'] as Map)['type'] != 'arrive') {
+      final last = points.last;
+      steps.add({
+        'maneuver': {
+          'location': [last.longitude, last.latitude],
+          'modifier': 'straight',
+          'type': 'arrive',
+        },
+      });
+    }
+    final summary = leg['summary'] as Map? ?? const {};
+    return {
+      'points': points,
+      'steps': steps,
+      'distanceKm': ((summary['length'] as num?)?.toDouble() ?? 0.0),
+      'durationMin': max(1, (((summary['time'] as num?)?.toDouble() ?? 60.0) / 60).round()),
+      'engine': 'Valhalla motorcycle',
+    };
+  }
+
+  Future<Map<String, dynamic>> _fetchMapboxFallbackRoute(
+    LatLng origin,
+    LatLng destination,
+  ) async {
+    final dirUrl = Uri.parse(
+        "https://api.mapbox.com/directions/v5/mapbox/driving/${origin.longitude},${origin.latitude};${destination.longitude},${destination.latitude}?geometries=geojson&overview=full&steps=true&language=$lang&access_token=$mapboxToken");
+    final dirRes = await http.get(dirUrl).timeout(const Duration(seconds: 20));
+    if (dirRes.statusCode != 200) throw Exception('Mapbox HTTP ${dirRes.statusCode}');
+    final dirData = jsonDecode(dirRes.body);
+    final routes = dirData['routes'] as List? ?? const [];
+    if (routes.isEmpty) throw Exception('No fallback route');
     final route = routes[0];
     final coords = route['geometry']['coordinates'] as List;
     final legs = route['legs'] as List;
+    return {
+      'points': coords.map((c) => LatLng(
+        (c[1] as num).toDouble(), (c[0] as num).toDouble())).toList(),
+      'steps': legs[0]['steps'] as List,
+      'distanceKm': (route['distance'] as num).toDouble() / 1000.0,
+      'durationMin': max(1, ((route['duration'] as num) / 60.0).round()),
+      'engine': 'Mapbox road fallback',
+    };
+  }
 
+  Future<void> _routeToDestination(
+    LatLng destLatLng,
+    String label, {
+    bool isReroute = false,
+  }) async {
+    FocusScope.of(context).unfocus();
+    if (!isReroute) {
+      setState(() {
+        suggestions = [];
+        isSearchFocused = false;
+        destinationPos = destLatLng;
+        destinationName = label;
+        searchController.text = label;
+      });
+    }
+
+    Map<String, dynamic> route;
+    try {
+      route = await _fetchValhallaMotorcycleRoute(currentPos, destLatLng);
+    } catch (error) {
+      debugPrint('GPXMotoNAV: Valhalla motorcycle routing unavailable: $error; using Mapbox fallback');
+      try {
+        route = await _fetchMapboxFallbackRoute(currentPos, destLatLng);
+      } catch (fallbackError) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(lang == 'hu'
+                ? 'Az útvonaltervezés nem sikerült: $fallbackError'
+                : 'Route planning failed: $fallbackError'),
+          ));
+        }
+        return;
+      }
+    }
+
+    if (!mounted) return;
     setState(() {
-      routePoints = coords.map((c) => LatLng(c[1], c[0])).toList();
-      routeSteps = legs[0]['steps'] as List;
-      totalRemainingKm = (route['distance'] as num) / 1000.0;
-      totalEtaMin = max(1, ((route['duration'] as num) / 60.0).round());
+      routePoints = List<LatLng>.from(route['points'] as List);
+      routeSteps = List<dynamic>.from(route['steps'] as List);
+      totalRemainingKm = (route['distanceKm'] as num).toDouble();
+      totalEtaMin = (route['durationMin'] as num).toInt();
       simIndex = 0;
     });
+    _resetRouteTracker();
 
-    await _startTripRecording();
+    if (!isReroute) await _startTripRecording();
 
-    final bounds =
-        LatLngBounds.fromPoints([currentPos, destLatLng, ...routePoints]);
-    mapController.fitCamera(
-      CameraFit.bounds(bounds: bounds, padding: const EdgeInsets.all(55)),
-    );
+    if (!isReroute) {
+      final bounds =
+          LatLngBounds.fromPoints([currentPos, destLatLng, ...routePoints]);
+      mapController.fitCamera(
+        CameraFit.bounds(bounds: bounds, padding: const EdgeInsets.all(55)),
+      );
+    }
 
     lastWaysFetchPos = null;
     await _fetchNearbyRoadsIfNeeded(currentPos);
     _updateNavigationAndSend();
+    debugPrint('GPXMotoNAV: route engine = ${route['engine']}');
   }
 
   void _clearRouteAndSearch() {
