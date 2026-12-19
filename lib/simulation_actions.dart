@@ -72,6 +72,13 @@ extension _SimulationActions on _MotoNavScreenState {
         simIndex++;
       });
 
+      _updateRouteProgressFromFix(
+        position: currentPos,
+        speedMps: 15.0,
+        headingDeg: currentHeading,
+        accuracyM: 5.0,
+        timestamp: DateTime.now(),
+      );
       _recordTripPoint(currentPos, speedKmh: 54.0);
       _fetchNearbyRoadsIfNeeded(currentPos);
       _fetchSpeedLimitIfNeeded(currentPos);
