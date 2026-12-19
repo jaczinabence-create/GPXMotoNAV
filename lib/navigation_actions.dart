@@ -428,16 +428,6 @@ extension _NavigationActions on _MotoNavScreenState {
       return bestT;
     }
 
-    double distanceToRoute(double px, double py) {
-      var best = double.infinity;
-      for (final route in routeSegments) {
-        best = min(best, pointSegmentDistance(
-          px, py, route.ax, route.ay, route.bx, route.by));
-        if (best <= connectionToleranceM) break;
-      }
-      return best;
-    }
-
     List<double> project(LatLng point) {
       final dx = (point.longitude - userPos.longitude) * metersPerLon;
       final dy = (point.latitude - userPos.latitude) * metersPerLat;
@@ -485,7 +475,7 @@ extension _NavigationActions on _MotoNavScreenState {
         (point.latitude - userPos.latitude) * metersPerLat,
       )).toList(growable: false);
 
-      final visibleSegments = <({int index, List<int> segment})>[];
+      final visibleSegments = <List<int>>[];
       var minRiderDistance = double.infinity;
       var closestJunctionIndex = -1;
       var closestJunctionT = 0.0;
@@ -513,14 +503,11 @@ extension _NavigationActions on _MotoNavScreenState {
         if (line == null) continue;
         final dx = line[2] - line[0], dy = line[3] - line[1];
         if (dx * dx + dy * dy < 5.0) continue;
-        visibleSegments.add((
-          index: i,
-          segment: [
-            way.style,
-            line[0].round(), line[1].round(),
-            line[2].round(), line[3].round(),
-          ],
-        ));
+        visibleSegments.add([
+          way.style,
+          line[0].round(), line[1].round(),
+          line[2].round(), line[3].round(),
+        ]);
       }
 
       if (closestJunctionIndex < 0 || visibleSegments.isEmpty) continue;
@@ -542,9 +529,7 @@ extension _NavigationActions on _MotoNavScreenState {
 
       List<List<int>> selectedForRoad;
       if (isRoundabout) {
-        selectedForRoad = visibleSegments
-            .map((entry) => entry.segment)
-            .toList();
+        selectedForRoad = List<List<int>>.of(visibleSegments);
       } else {
         // Keep a 30-pixel total side-road stub, centred on the closest
         // connected source segment. This is screen-space sizing, so it stays
