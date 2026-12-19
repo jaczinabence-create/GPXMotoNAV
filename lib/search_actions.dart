@@ -190,6 +190,7 @@ extension _SearchActions on _MotoNavScreenState {
       totalEtaMin = 0;
     });
     mapController.move(currentPos, 15.0);
+    _updateNavigationAndSend();
   }
 
   void _triggerQuickPoiSearch(String category) {
