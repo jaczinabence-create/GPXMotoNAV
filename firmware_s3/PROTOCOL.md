@@ -26,9 +26,9 @@ The current Android app sends a compact little-endian binary frame inside an ASC
 | 16 | uint8 | Route point count (0–10) |
 | 17 | uint8 | Road segment count (v1/v2: 0–35; v3: 0–30 per chunk) |
 
-Version 1 and 2 frames retain the original 18-byte and 26-byte headers. Version 3 uses a 28-byte header: the v2 fields are followed by `chunkIndex` (uint8) and `chunkCount` (uint8). Route points follow the header. Each point is two signed little-endian int16 values (x, y), in display-relative pixels. Road segments follow the route points. Each segment is one style byte (0 local/service, 1 secondary/tertiary, 2 primary, 3 trunk/motorway), followed by four signed little-endian int16 values (x1, y1, x2, y2). Version 3 uses up to 30 segments per chunk and up to 90 segments per complete map frame.
+Version 1 and 2 frames retain the original 18-byte and 26-byte headers. Version 3 uses a 28-byte header: the v2 fields are followed by `chunkIndex` (uint8) and `chunkCount` (uint8). The latitude/longitude fields at offsets 18–25 are retained for wire compatibility with older S3 firmware; Phone Map Engine V2 does not use them for map lookup or rendering. Route points follow the header. Each point is two signed little-endian int16 values (x, y), in display-relative pixels. Road segments follow the route points. Each segment is one style byte (0 local/service, 1 secondary/tertiary, 2 primary, 3 trunk/motorway), followed by four signed little-endian int16 values (x1, y1, x2, y2). Version 3 uses up to 30 segments per chunk and up to 90 segments per complete map frame.
 
-The legacy compact JSON keys remain accepted by the firmware for compatibility: `d`, `t`, `r`, `s`, `u`, `l`, `h`, `p`, `b`. JSON road segments use the default local-road style.
+The legacy compact JSON keys remain accepted by the firmware for compatibility: `d`, `t`, `r`, `s`, `u`, `l`, `h`, `p`, `b`. JSON road segments use the default local-road style. The current app uses binary v3; JSON and binary v1/v2 parsing remain compatibility paths.
 
 ## Map data pipeline
 
