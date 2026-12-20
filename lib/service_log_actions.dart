@@ -162,8 +162,17 @@ extension _ServiceLogActions on _MotoNavScreenState {
   Widget _buildServiceLogPage() {
     final isHu = lang == 'hu';
     final sorted = List<Map<String, dynamic>>.from(serviceEvents);
-    sorted.sort((a, b) => ((b['mileage'] as num?)?.toInt() ?? 0)
-        .compareTo((a['mileage'] as num?)?.toInt() ?? 0));
+    sorted.sort((a, b) {
+      if (serviceLogSort == 'event') {
+        final left = _serviceLabels[a['type']?.toString()] ?? '';
+        final right = _serviceLabels[b['type']?.toString()] ?? '';
+        final byEvent = left.compareTo(right);
+        return byEvent != 0 ? byEvent : ((b['mileage'] as num?)?.toInt() ?? 0)
+            .compareTo((a['mileage'] as num?)?.toInt() ?? 0);
+      }
+      return ((b['mileage'] as num?)?.toInt() ?? 0)
+          .compareTo((a['mileage'] as num?)?.toInt() ?? 0);
+    });
     final fuelCount = sorted.where((event) => event['type'] == 'refuelling').length;
     return SafeArea(child: Column(children: [
       Padding(padding: const EdgeInsets.fromLTRB(18, 8, 18, 10), child: Column(
@@ -179,7 +188,24 @@ extension _ServiceLogActions on _MotoNavScreenState {
             const SizedBox(width: 8),
             Expanded(child: _serviceLogStat(isHu ? 'ÖSSZES' : 'TOTAL', sorted.length.toString())),
           ]),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
+          Row(children: [
+            Text(isHu ? 'RENDEZÉS' : 'SORT BY',
+              style: const TextStyle(color: Colors.white38, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 0.8)),
+            const SizedBox(width: 10),
+            DropdownButton<String>(
+              value: serviceLogSort,
+              dropdownColor: const Color(0xFF171C23),
+              underline: const SizedBox.shrink(),
+              style: const TextStyle(color: Colors.white, fontSize: 12),
+              items: [
+                DropdownMenuItem(value: 'mileage', child: Text(isHu ? 'Mérföldállás' : 'Mileage')),
+                DropdownMenuItem(value: 'event', child: Text(isHu ? 'Esemény típusa' : 'Event type')),
+              ],
+              onChanged: (value) => setState(() => serviceLogSort = value ?? 'mileage'),
+            ),
+          ]),
+          const SizedBox(height: 2),
           SizedBox(width: double.infinity, child: ElevatedButton.icon(
             onPressed: () => _showServiceEventDialog(), icon: const Icon(Icons.add),
             label: Text(isHu ? 'Új esemény hozzáadása' : 'Add new event'),
