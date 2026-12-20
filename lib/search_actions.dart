@@ -167,10 +167,16 @@ extension _SearchActions on _MotoNavScreenState {
       'costing': 'motorcycle',
       'costing_options': {
         'motorcycle': {
-          'use_highways': 0.35,
+          // Valhalla preferences are continuous: 0 strongly avoids a feature,
+          // while 1 strongly favours it. Keep the modes independent from the
+          // motorway-avoidance switch.
+          'use_highways': avoidMotorways ? 0.0 :
+              (routePlanningMode == 'fast' ? 0.85 :
+               routePlanningMode == 'twisty' ? 0.10 : 0.35),
           'use_trails': 0.0,
           'use_ferry': 0.2,
-          'use_curvature': 0.65,
+          'use_curvature': routePlanningMode == 'fast' ? 0.10 :
+              (routePlanningMode == 'twisty' ? 0.95 : 0.65),
         },
       },
       'directions_options': {
@@ -182,7 +188,7 @@ extension _SearchActions on _MotoNavScreenState {
       'json': jsonEncode(request),
     });
     final response = await http.get(uri, headers: {
-      'User-Agent': 'GPXMotoNAV/1.3.0 (https://github.com/jaczinabence-create/GPXMotoNAV)',
+      'User-Agent': 'GPXMotoNAV/1.5.0 (https://github.com/jaczinabence-create/GPXMotoNAV)',
       'X-Client-Id': 'GPXMotoNAV',
     }).timeout(const Duration(seconds: 25));
     if (response.statusCode != 200) {
@@ -252,8 +258,19 @@ extension _SearchActions on _MotoNavScreenState {
     LatLng origin,
     LatLng destination,
   ) async {
-    final dirUrl = Uri.parse(
-        "https://api.mapbox.com/directions/v5/mapbox/driving/${origin.longitude},${origin.latitude};${destination.longitude},${destination.latitude}?geometries=geojson&overview=full&steps=true&language=$lang&access_token=$mapboxToken");
+    final fallbackParams = <String, String>{
+      'geometries': 'geojson',
+      'overview': 'full',
+      'steps': 'true',
+      'language': lang,
+      'access_token': mapboxToken,
+      if (avoidMotorways) 'exclude': 'motorway',
+    };
+    final dirUrl = Uri.https(
+      'api.mapbox.com',
+      '/directions/v5/mapbox/driving/${origin.longitude},${origin.latitude};${destination.longitude},${destination.latitude}',
+      fallbackParams,
+    );
     final dirRes = await http.get(dirUrl).timeout(const Duration(seconds: 20));
     if (dirRes.statusCode != 200) throw Exception('Mapbox HTTP ${dirRes.statusCode}');
     final dirData = jsonDecode(dirRes.body);
