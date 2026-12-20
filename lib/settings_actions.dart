@@ -70,7 +70,7 @@ extension _SettingsActions on _MotoNavScreenState {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('route_planning_mode', value);
     if (destinationPos != null) {
-      await _routeToDestination(destinationPos!, destinationName ?? '');
+      await _routeToDestination(destinationPos!, destinationName ?? '', isReroute: true);
     }
   }
 
