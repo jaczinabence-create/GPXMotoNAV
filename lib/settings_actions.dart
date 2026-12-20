@@ -27,6 +27,8 @@ extension _SettingsActions on _MotoNavScreenState {
       lang = prefs.getString('language') ?? 'hu';
       mapMode = prefs.getString('map_mode') ?? 'auto';
       unitSystem = prefs.getString('unit_system') ?? 'metric';
+      routePlanningMode = prefs.getString('route_planning_mode') ?? 'touring';
+      avoidMotorways = prefs.getBool('avoid_motorways') ?? false;
       homeAddress = prefs.getString('home_address') ?? '';
       speedLimitAlertEnabled = prefs.getBool('speed_limit_alert_enabled') ?? false;
       homeAddressController.text = homeAddress;
@@ -61,6 +63,24 @@ extension _SettingsActions on _MotoNavScreenState {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('unit_system', value);
     _updateNavigationAndSend();
+  }
+
+  Future<void> _setRoutePlanningMode(String value) async {
+    setState(() => routePlanningMode = value);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('route_planning_mode', value);
+    if (destinationPos != null) {
+      await _routeToDestination(destinationPos!, destinationName ?? '');
+    }
+  }
+
+  Future<void> _setAvoidMotorways(bool value) async {
+    setState(() => avoidMotorways = value);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('avoid_motorways', value);
+    if (destinationPos != null) {
+      await _routeToDestination(destinationPos!, destinationName ?? '');
+    }
   }
 
   Future<void> _setMapMode(String value) async {
@@ -433,6 +453,55 @@ extension _SettingsActions on _MotoNavScreenState {
               padding: const EdgeInsets.all(16),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
+                  const Icon(Icons.alt_route, color: Color(0xFFD4AF37)),
+                  const SizedBox(width: 10),
+                  Text(isHu ? 'Útvonaltervezés' : 'Route planning',
+                      style: const TextStyle(color: Colors.white, fontSize: 17,
+                          fontWeight: FontWeight.bold)),
+                ]),
+                const SizedBox(height: 6),
+                Text(isHu ? 'Válaszd ki, milyen motoros útvonalat szeretnél.' :
+                    'Choose how you want your motorcycle route planned.',
+                    style: const TextStyle(color: Colors.white60, fontSize: 13)),
+                RadioListTile<String>(
+                  value: 'touring', groupValue: routePlanningMode,
+                  activeColor: const Color(0xFFD4AF37), contentPadding: EdgeInsets.zero,
+                  title: Text(isHu ? 'Túra • kiegyensúlyozott' : 'Touring • balanced'),
+                  subtitle: Text(isHu ? 'Kanyargósabb utak, ésszerű haladás.' : 'A balanced ride with some curves.'),
+                  onChanged: (v) { if (v != null) _setRoutePlanningMode(v); }),
+                RadioListTile<String>(
+                  value: 'fast', groupValue: routePlanningMode,
+                  activeColor: const Color(0xFFD4AF37), contentPadding: EdgeInsets.zero,
+                  title: Text(isHu ? 'Gyors • időoptimalizált' : 'Fast • time-focused'),
+                  subtitle: Text(isHu ? 'Nagyobb utak előnyben.' : 'Prioritises faster roads.'),
+                  onChanged: (v) { if (v != null) _setRoutePlanningMode(v); }),
+                RadioListTile<String>(
+                  value: 'twisty', groupValue: routePlanningMode,
+                  activeColor: const Color(0xFFD4AF37), contentPadding: EdgeInsets.zero,
+                  title: Text(isHu ? 'Kanyargós • élményút' : 'Twisty • scenic ride'),
+                  subtitle: Text(isHu ? 'Kanyargósabb útvonalakat részesít előnyben.' : 'Favours curvier roads.'),
+                  onChanged: (v) { if (v != null) _setRoutePlanningMode(v); }),
+                SwitchListTile(
+                  value: avoidMotorways,
+                  activeColor: const Color(0xFFD4AF37),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(isHu ? 'Autópályák elkerülése' : 'Avoid motorways'),
+                  subtitle: Text(isHu ? 'Autópályák nélkül próbál útvonalat tervezni.' :
+                      'Tries to route without motorways.'),
+                  onChanged: _setAvoidMotorways,
+                ),
+              ]),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Card(
+            color: racingPanel,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16),
+                side: const BorderSide(color: racingBorder)),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
                   Icon(isNightMap ? Icons.nightlight_round : Icons.wb_sunny,
                       color: const Color(0xFFD4AF37)),
                   const SizedBox(width: 10),
@@ -483,7 +552,7 @@ extension _SettingsActions on _MotoNavScreenState {
             ),
           ),
           const SizedBox(height: 10),
-          Center(child: Text('GPX motoNAV  •  1.4.0',
+          Center(child: Text('GPX motoNAV  •  1.5.0',
               style: TextStyle(color: Colors.white.withOpacity(0.35), fontSize: 11))),
         ],
       ),
