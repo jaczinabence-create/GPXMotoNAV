@@ -38,7 +38,7 @@ extension _ServiceLogActions on _MotoNavScreenState {
   String _serviceDateLabel(String? raw) {
     final date = DateTime.tryParse(raw ?? '');
     if (date == null) return '—';
-    return '\${date.day.toString().padLeft(2, '0')}.\${date.month.toString().padLeft(2, '0')}.\${date.year}';
+    return '${date.day.toString().padLeft(2, '0')}.${date.month.toString().padLeft(2, '0')}.${date.year}';
   }
 
   Future<void> _showServiceEventDialog({Map<String, dynamic>? existing}) async {
@@ -241,12 +241,12 @@ extension _ServiceLogActions on _MotoNavScreenState {
                 final litresValue = (event['litres'] as num?)?.toDouble();
                 final note = (event['notes'] ?? '').toString();
                 return DataRow(cells: [
-                  DataCell(Text('\${(event['mileage'] as num?)?.toInt() ?? 0}', style: const TextStyle(fontWeight: FontWeight.w800))),
+                  DataCell(Text(" ${(event['mileage'] as num?)?.toInt() ?? 0}", style: const TextStyle(fontWeight: FontWeight.w800))),
                   DataCell(SizedBox(width: 150, child: Column(mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(_serviceLabels[type] ?? (isHu ? 'Egyéb' : 'Other'), maxLines: 1, overflow: TextOverflow.ellipsis),
                       if (isFuel && litresValue != null)
-                        Text('\${litresValue.toStringAsFixed(2)} L\${event['fullTank'] == true ? ' • FULL' : ''}',
+                        Text("${litresValue.toStringAsFixed(2)} L${event['fullTank'] == true ? ' • FULL' : ''}",
                           style: const TextStyle(color: Colors.white54, fontSize: 10)),
                       if (note.isNotEmpty) Text(note, maxLines: 1, overflow: TextOverflow.ellipsis,
                         style: const TextStyle(color: Colors.white38, fontSize: 10)),
