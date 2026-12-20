@@ -312,7 +312,11 @@ extension _LocationActions on _MotoNavScreenState {
     // If GPS moves while a tile request is in flight, invalidate that request's
     // result and schedule a fresh snapshot for the latest accepted position.
     if (isFetchingWays) {
-      roadFetchGeneration++;
+      // Keep the in-flight tile request alive. GPS callbacks arrive much more
+      // frequently than vector tiles can download; incrementing the generation
+      // here invalidated every request before it could ever be accepted.
+      // The completed snapshot is still checked against the latest GPS fix
+      // below, and a fresh request is scheduled if the bike moved too far.
       return;
     }
     if (lastWaysFetchPos != null) {
