@@ -26,7 +26,7 @@ extension _TripActions on _MotoNavScreenState {
 
   bool _isCoordinateTripLabel(dynamic value) {
     final label = value?.toString().trim() ?? '';
-    return RegExp(r'^-?\\d{1,3}\\.\\d+\\s*,\\s*-?\\d{1,3}\\.\\d+
+    return RegExp(r'^-?\d{1,3}\.\d+\s*,\s*-?\d{1,3}\.\d+$')
     if (isRecordingTrip) await _finishTripRecording();
     final now = DateTime.now();
     _resetTripAnalytics();
