@@ -241,7 +241,7 @@ extension _ServiceLogActions on _MotoNavScreenState {
                 final litresValue = (event['litres'] as num?)?.toDouble();
                 final note = (event['notes'] ?? '').toString();
                 return DataRow(cells: [
-                  DataCell(Text(" ${(event['mileage'] as num?)?.toInt() ?? 0}", style: const TextStyle(fontWeight: FontWeight.w800))),
+                  DataCell(Text("${(event['mileage'] as num?)?.toInt() ?? 0}", style: const TextStyle(fontWeight: FontWeight.w800))),
                   DataCell(SizedBox(width: 150, child: Column(mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(_serviceLabels[type] ?? (isHu ? 'Egyéb' : 'Other'), maxLines: 1, overflow: TextOverflow.ellipsis),
