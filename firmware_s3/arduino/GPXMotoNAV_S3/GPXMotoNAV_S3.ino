@@ -713,6 +713,7 @@ static void parseBinaryPacket(const uint8_t *p, uint16_t length) {
   incoming.lastPacketMs = now;
   navFrom = nav;
   navTarget = incoming;
+  navRoadLayerDirty = true;
   const uint32_t elapsed = lastPacketReceivedMs ? now - lastPacketReceivedMs : 250;
   navAnimationDurationMs = constrain(elapsed, (uint32_t)80, (uint32_t)1000);
   navAnimationStartMs = now;
