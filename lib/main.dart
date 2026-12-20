@@ -155,6 +155,8 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
   String lang = 'hu';
   String mapMode = 'auto';
   String unitSystem = 'metric';
+  String routePlanningMode = 'touring';
+  bool avoidMotorways = false;
   LatLng? homePosition;
   String homeAddress = '';
   final TextEditingController homeAddressController = TextEditingController();
@@ -216,6 +218,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
   List<VectorRoadFeature> cachedNearbyRoads = [];
   LatLng? lastWaysFetchPos;
   bool isFetchingWays = false;
+  int roadFetchGeneration = 0;
   DateTime? lastWaysFetchAt;
 
   bool isSimulating = false;
