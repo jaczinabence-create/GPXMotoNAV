@@ -19,6 +19,66 @@ extension _TelemetryActions on _MotoNavScreenState {
     previousGpsSampleAt = now;
     if (speed > maxRecordedSpeedKmh) maxRecordedSpeedKmh = speed;
     _checkSpeedLimitAlert(speed);
+    _updateTripGpsAnalytics(position, now);
+  }
+
+  void _updateTripGpsAnalytics(Position position, DateTime now) {
+    if (!isRecordingTrip) return;
+    if (position.accuracy.isFinite && position.accuracy > tripMaxGpsAccuracyM) {
+      tripMaxGpsAccuracyM = position.accuracy;
+    }
+    if (tripLastGpsFixAt != null) {
+      final gap = now.difference(tripLastGpsFixAt!).inSeconds;
+      if (gap > 5) {
+        tripGpsGapCount++;
+        tripGpsGapSeconds += gap;
+        tripGapPending = true;
+      }
+    }
+    tripLastGpsFixAt = now;
+    final speedKmh = max(0.0, position.speed * 3.6);
+    if (speedKmh < 3.0) {
+      tripStopStartedAt ??= now;
+    } else if (tripStopStartedAt != null) {
+      final stopped = now.difference(tripStopStartedAt!).inSeconds;
+      if (stopped >= 5) {
+        tripStopCount++;
+        tripStoppedSeconds += stopped;
+      }
+      tripStopStartedAt = null;
+    }
+  }
+
+  void _updateTripImuAnalytics() {
+    if (!isRecordingTrip || !imuOnline || !imuCalibrated) return;
+    final now = lastImuUpdate ?? DateTime.now();
+    final lean = imuLeanAngleDeg.abs();
+    if (lean.isFinite && lean > tripMaxLeanDeg) tripMaxLeanDeg = lean;
+    if (!tripInCorner && lean >= 12.0) {
+      tripCornerCount++;
+      tripInCorner = true;
+    } else if (tripInCorner && lean <= 7.0) {
+      tripInCorner = false;
+    }
+    if (_previousImuSampleAt != null) {
+      final dt = now.difference(_previousImuSampleAt!).inMilliseconds / 1000.0;
+      if (dt >= 0.01 && dt <= 0.20) {
+        final dx = imuAx - _previousImuAx;
+        final dy = imuAy - _previousImuAy;
+        final dz = imuAz - _previousImuAz;
+        final deltaG = sqrt(dx * dx + dy * dy + dz * dz);
+        if (deltaG.isFinite && deltaG > tripMaxJoltG) tripMaxJoltG = deltaG;
+        if (deltaG >= 0.35 &&
+            (_lastJoltAt == null || now.difference(_lastJoltAt!).inMilliseconds >= 500)) {
+          tripJoltCount++;
+          _lastJoltAt = now;
+        }
+      }
+    }
+    _previousImuAx = imuAx;
+    _previousImuAy = imuAy;
+    _previousImuAz = imuAz;
+    _previousImuSampleAt = now;
   }
 
   void _checkSpeedLimitAlert(double speedKmh) {
@@ -175,6 +235,30 @@ extension _TelemetryActions on _MotoNavScreenState {
             ),
           ),
           const SizedBox(height: 12),
+          Card(
+            color: racingPanel,
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(isHu ? 'MENETKIÉRTÉKELÉS' : 'RIDE ANALYTICS',
+                  style: const TextStyle(color: Color(0xFFD4AF37), fontWeight: FontWeight.w800, letterSpacing: 1)),
+                const SizedBox(height: 10),
+                Wrap(spacing: 18, runSpacing: 12, children: [
+                  _analyticsMetric(isHu ? 'Max. dőlés' : 'Peak lean', tripMaxLeanDeg.toStringAsFixed(1) + '°'),
+                  _analyticsMetric(isHu ? 'Kanyarok' : 'Corners', tripCornerCount.toString()),
+                  _analyticsMetric(isHu ? 'Megállások' : 'Stops', tripStopCount.toString()),
+                  _analyticsMetric(isHu ? 'Rázkódási események' : 'Jolts', tripJoltCount.toString()),
+                  _analyticsMetric(isHu ? 'GPS-kimaradások' : 'GPS gaps', tripGpsGapCount.toString()),
+                  _analyticsMetric(isHu ? 'Max. GPS-pontosság' : 'Worst GPS accuracy', tripMaxGpsAccuracyM.toStringAsFixed(0) + ' m'),
+                ]),
+                const SizedBox(height: 6),
+                Text(isHu
+                  ? 'A dőlés és a rázkódás a kijelzőben lévő IMU becslése; nem professzionális járműdinamikai mérés.'
+                  : 'Lean and jolt figures are estimates from the display-mounted IMU, not professional vehicle-dynamics measurements.',
+                  style: const TextStyle(color: Colors.white38, fontSize: 10)),
+              ]),
+            ),
+          ),
           Text(isHu
             ? 'A gyorsulási érték GPS-sebességből számított becslés, nem műszeres fék- vagy gyorsulásmérés.'
             : 'Acceleration is estimated from GPS speed changes, not measured by a dedicated accelerometer.',
@@ -184,9 +268,18 @@ extension _TelemetryActions on _MotoNavScreenState {
     );
   }
 
+  Widget _analyticsMetric(String label, String value) => SizedBox(
+    width: 132,
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(value, style: const TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w800)),
+      Text(label, style: const TextStyle(color: Colors.white54, fontSize: 10)),
+    ]),
+  );
+
   double _telemetryDistanceKm(List<Map<String, dynamic>> points) {
     double meters = 0;
     for (var i = 1; i < points.length; i++) {
+      if (points[i]['gapBefore'] == true) continue;
       meters += Geolocator.distanceBetween(
         (points[i - 1]['lat'] as num).toDouble(),
         (points[i - 1]['lon'] as num).toDouble(),
