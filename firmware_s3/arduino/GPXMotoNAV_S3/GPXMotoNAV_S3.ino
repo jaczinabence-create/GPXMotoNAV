@@ -57,8 +57,9 @@ public:
 PsramCanvas *framebuffer = new PsramCanvas(LCD_WIDTH, LCD_HEIGHT, display);
 Arduino_GFX *gfx = nullptr;
 bool framebufferActive = false;
-uint16_t *navStaticLayer = nullptr;
-bool navStaticLayerReady = false;
+uint16_t *navRoadLayer = nullptr;
+bool navRoadLayerReady = false;
+bool navRoadLayerDirty = true;
 static constexpr size_t FRAMEBUFFER_BYTES =
     (size_t)LCD_WIDTH * (size_t)LCD_HEIGHT * sizeof(uint16_t);
 
@@ -300,44 +301,52 @@ static void drawNavigationBase() {
 
 }
 
-static void ensureNavigationBase() {
-  if (!framebufferActive || navStaticLayerReady || !framebuffer->pixels()) return;
-  navStaticLayer = (uint16_t *)heap_caps_malloc(
-      FRAMEBUFFER_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  if (!navStaticLayer) {
-    Serial.println("Navigation layer cache unavailable; using buffered full-frame rendering");
-    return;
+static void drawRoadContext() {
+  // Rasterise the phone-selected road geometry once per navigation update.
+  // It remains unchanged during the 30 FPS route interpolation frames.
+  const int cx = 233, cy = 345;
+  for (uint8_t i = 0; i < nav.roadCount; ++i) {
+    const auto &s = nav.roads[i];
+    const uint16_t roadColor = s.style >= 3 ? 0x6B4D :
+                               s.style == 2 ? 0x4A69 :
+                               s.style == 1 ? 0x3186 : 0x2104;
+    constexpr uint8_t roadWidth = 10;
+    thickLine(cx + s.x1, cy + s.y1, cx + s.x2, cy + s.y2,
+              roadColor, roadWidth);
   }
+}
+
+static void ensureNavigationRoadLayer() {
+  if (!framebufferActive || !framebuffer->pixels()) return;
+  if (!navRoadLayer) {
+    navRoadLayer = (uint16_t *)heap_caps_malloc(
+        FRAMEBUFFER_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!navRoadLayer) {
+      Serial.println("Road layer cache unavailable; using buffered full-frame rendering");
+      return;
+    }
+    navRoadLayerDirty = true;
+  }
+  if (!navRoadLayerDirty && navRoadLayerReady) return;
+
   drawNavigationBase();
-  memcpy(navStaticLayer, framebuffer->pixels(), FRAMEBUFFER_BYTES);
-  navStaticLayerReady = true;
-  Serial.println("Navigation static layer cached in PSRAM");
+  drawRoadContext();
+  memcpy(navRoadLayer, framebuffer->pixels(), FRAMEBUFFER_BYTES);
+  navRoadLayerReady = true;
+  navRoadLayerDirty = false;
 }
 
 static void drawNavigation() {
-  ensureNavigationBase();
-  if (navStaticLayerReady) {
-    memcpy(framebuffer->pixels(), navStaticLayer, FRAMEBUFFER_BYTES);
+  ensureNavigationRoadLayer();
+  if (navRoadLayerReady && framebufferActive && framebuffer->pixels()) {
+    memcpy(framebuffer->pixels(), navRoadLayer, FRAMEBUFFER_BYTES);
   } else {
     drawNavigationBase();
+    drawRoadContext();
   }
 
   // Rider anchor sits lower to prioritize the road ahead.
   const int cx=233, cy=345; // Move rider marker 80px lower for more road-ahead space.
-  // Quiet Beeline-style road context: background streets stay thin and
-  // subdued so the active route remains the unmistakable visual priority.
-  // Phone-owned map context: Android selects and projects the connected
-  // roads. The S3 only draws this compact screen-space geometry. A legacy
-  for (uint8_t i=0;i<nav.roadCount;i++) {
-    const auto &s=nav.roads[i];
-    const uint16_t roadColor = s.style >= 3 ? 0x6B4D :
-                               s.style == 2 ? 0x4A69 :
-                               s.style == 1 ? 0x3186 : 0x2104;
-    // Background/local roads need to remain clearly visible on the 466px
-    // AMOLED. Keep the route itself visually dominant at 15px.
-    constexpr uint8_t roadWidth = 10;
-    thickLine(cx+s.x1,cy+s.y1,cx+s.x2,cy+s.y2,roadColor,roadWidth);
-  }
   // Beeline-inspired route: a single solid white stroke with rounded joins.
   // The phone keeps the rider at the origin, so this line starts beneath the marker.
   for (uint8_t i=1;i<nav.routeCount;i++) {
@@ -534,6 +543,7 @@ static void parsePacket(const String &packet) {
   incoming.lastPacketMs = now;
   navFrom = nav;
   navTarget = incoming;
+  navRoadLayerDirty = true;
   const uint32_t elapsed = lastPacketReceivedMs ? now - lastPacketReceivedMs : 250;
   navAnimationDurationMs = constrain(elapsed, (uint32_t)80, (uint32_t)1000);
   navAnimationStartMs = now;
