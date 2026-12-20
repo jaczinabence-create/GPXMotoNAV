@@ -25,6 +25,7 @@ part 'trip_actions.dart';
 part 'telemetry_actions.dart';
 part 'ride_analytics_actions.dart';
 part 'ride_tools_actions.dart';
+part 'service_log_actions.dart';
 
 
 const String mapboxToken =
@@ -189,6 +190,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
   LatLng? tripStartPosition;
   List<Map<String, dynamic>> activeTripPoints = [];
   List<Map<String, dynamic>> savedTrips = [];
+  List<Map<String, dynamic>> serviceEvents = [];
   double tripMaxLeanDeg = 0, tripMaxGpsAccuracyM = 0, tripMaxJoltG = 0;
   int tripCornerCount = 0, tripStopCount = 0, tripGpsGapCount = 0;
   int tripStoppedSeconds = 0, tripGpsGapSeconds = 0, tripJoltCount = 0;
@@ -283,6 +285,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
     _loadPreferences();
     _startThemeMonitor();
     _loadTripHistory();
+    _loadServiceEvents();
     _startGpsDeadReckoning();
   }
 
@@ -805,6 +808,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
           _buildTelemetryPage(),
           _buildRideToolsPage(),
           _buildTripHistoryPage(),
+          _buildServiceLogPage(),
         ],
       ),
       bottomNavigationBar: NavigationBar(
@@ -819,6 +823,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
           NavigationDestination(icon: const Icon(Icons.sensors_outlined), selectedIcon: const Icon(Icons.sensors), label: lang == 'hu' ? 'Telemetria' : 'Telemetry'),
           NavigationDestination(icon: const Icon(Icons.build_outlined), selectedIcon: const Icon(Icons.build), label: lang == 'hu' ? 'Eszközök' : 'Tools'),
           NavigationDestination(icon: const Icon(Icons.route_outlined), selectedIcon: const Icon(Icons.route), label: lang == 'hu' ? 'Utak' : 'Trips'),
+          NavigationDestination(icon: const Icon(Icons.handyman_outlined), selectedIcon: const Icon(Icons.handyman), label: lang == 'hu' ? 'Napló' : 'Log'),
         ],
       ),
     );
