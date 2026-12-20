@@ -126,6 +126,7 @@ bool calibrationRunning = false, calibrationValid = false, calibrationUnstable =
 uint16_t calibrationSamples = 0;
 static constexpr uint16_t CALIBRATION_REQUIRED = 200;
 double sumAx = 0, sumAy = 0, sumAz = 0, sumGx = 0, sumGy = 0, sumGz = 0;
+double sumAx2 = 0, sumAy2 = 0, sumAz2 = 0, sumGz2 = 0;
 float gyroBiasZ = 0, referenceAx = 0, referenceAy = 0, referenceAz = 1;
 uint32_t lastImuMs = 0, lastDrawMs = 0, lastTouchMs = 0, lastCalibrationSampleMs = 0, lastNotifyMs = 0, calibrationStartedMs = 0;
 
@@ -437,16 +438,32 @@ static void renderPage() {
 }
 static void setPage(Page p) { currentPage=p; renderPage(); }
 
+static float wrapLeanAngle(float angle) {
+  while (angle > 180.0f) angle -= 360.0f;
+  while (angle < -180.0f) angle += 360.0f;
+  return angle;
+}
+
 static void startCalibration() {
   if(!motion.online) { calibrationUnstable=true; renderPage(); return; }
   calibrationRunning=true; calibrationValid=false; calibrationUnstable=false; calibrationSamples=0;
   calibrationStartedMs=millis();
-  sumAx=sumAy=sumAz=sumGx=sumGy=sumGz=0; lastCalibrationSampleMs=0; renderPage();
+  sumAx=sumAy=sumAz=sumGx=sumGy=sumGz=0;
+  sumAx2=sumAy2=sumAz2=sumGz2=0;
+  lastCalibrationSampleMs=0; renderPage();
 }
 static void finishCalibration() {
   double n=calibrationSamples; float ax=sumAx/n, ay=sumAy/n, az=sumAz/n;
   float mag=sqrtf(ax*ax+ay*ay+az*az);
-  if(mag<0.90f || mag>1.10f) { calibrationRunning=false; calibrationUnstable=true; renderPage(); return; }
+  const double varAx=max(0.0, sumAx2/n-(double)ax*ax);
+  const double varAy=max(0.0, sumAy2/n-(double)ay*ay);
+  const double varAz=max(0.0, sumAz2/n-(double)az*az);
+  const double varGz=max(0.0, sumGz2/n-(sumGz/n)*(sumGz/n));
+  const float accelSpread=sqrtf((float)(varAx+varAy+varAz));
+  const float gyroSpread=sqrtf((float)varGz);
+  if(mag<0.90f || mag>1.10f || accelSpread>0.045f || gyroSpread>2.5f) {
+    calibrationRunning=false; calibrationUnstable=true; renderPage(); return;
+  }
   referenceAx=ax/mag; referenceAy=ay/mag; referenceAz=az/mag; gyroBiasZ=sumGz/n;
   prefs.begin("motonav",false);
   prefs.putFloat("gax",referenceAx); prefs.putFloat("gay",referenceAy); prefs.putFloat("gaz",referenceAz);
@@ -460,7 +477,7 @@ static void collectCalibrationSample() {
   float gmag=sqrtf(motion.gx*motion.gx+motion.gy*motion.gy+motion.gz*motion.gz);
   // Ignore occasional sensor noise/movement instead of aborting the whole calibration.
   // A wider tolerance is appropriate for a board resting on a normal tabletop.
-  const bool sampleStable=isfinite(amag)&&isfinite(gmag)&&amag>=0.80f&&amag<=1.20f&&gmag<=8.0f;
+  const bool sampleStable=isfinite(amag)&&isfinite(gmag)&&amag>=0.85f&&amag<=1.15f&&gmag<=5.0f;
   if(!sampleStable) {
     if(millis()-calibrationStartedMs>20000 && calibrationSamples<CALIBRATION_REQUIRED) {
       calibrationRunning=false; calibrationUnstable=true; renderPage();
@@ -468,7 +485,10 @@ static void collectCalibrationSample() {
     return;
   }
   sumAx+=motion.ax; sumAy+=motion.ay; sumAz+=motion.az;
-  sumGx+=motion.gx; sumGy+=motion.gy; sumGz+=motion.gz; calibrationSamples++;
+  sumGx+=motion.gx; sumGy+=motion.gy; sumGz+=motion.gz;
+  sumAx2+=(double)motion.ax*motion.ax; sumAy2+=(double)motion.ay*motion.ay;
+  sumAz2+=(double)motion.az*motion.az; sumGz2+=(double)motion.gz*motion.gz;
+  calibrationSamples++;
   if(calibrationSamples>=CALIBRATION_REQUIRED) finishCalibration();
   else if(millis()-calibrationStartedMs>20000) {
     calibrationRunning=false; calibrationUnstable=true; renderPage();
@@ -480,11 +500,15 @@ static void updateImu() {
   motion.ax=a.x; motion.ay=a.y; motion.az=a.z; motion.gx=g.x; motion.gy=g.y; motion.gz=g.z;
   uint32_t now=millis(); float dt=lastImuMs?min(0.05f,(now-lastImuMs)/1000.0f):0.01f; lastImuMs=now;
   if(calibrationValid) {
-    float base=atan2f(referenceAy,referenceAx), current=atan2f(motion.ay,motion.ax);
-    float accelAngle=(current-base)*180.0f/PI;
-    while(accelAngle>180) accelAngle-=360; while(accelAngle< -180) accelAngle+=360;
-    float predicted=motion.filteredLeanDeg+(motion.gz-gyroBiasZ)*dt;
-    motion.filteredLeanDeg=0.98f*predicted+0.02f*accelAngle;
+    const float base=atan2f(referenceAy,referenceAx);
+    const float current=atan2f(motion.ay,motion.ax);
+    const float accelAngle=wrapLeanAngle((current-base)*180.0f/PI);
+    const float predicted=wrapLeanAngle(motion.filteredLeanDeg+(motion.gz-gyroBiasZ)*dt);
+    // Trust the accelerometer less during cornering, braking, or bumps.
+    const float accelMagnitude=sqrtf(motion.ax*motion.ax+motion.ay*motion.ay+motion.az*motion.az);
+    const float trust=constrain(1.0f-fabsf(accelMagnitude-1.0f)/0.20f,0.15f,1.0f);
+    const float correction=wrapLeanAngle(accelAngle-predicted);
+    motion.filteredLeanDeg=wrapLeanAngle(predicted+0.02f*trust*correction);
   }
   collectCalibrationSample();
 }
