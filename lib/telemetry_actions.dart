@@ -259,11 +259,100 @@ extension _TelemetryActions on _MotoNavScreenState {
               ]),
             ),
           ),
+          _buildFuelConsumptionCard(isHu),
           Text(isHu
             ? 'A gyorsulási érték GPS-sebességből számított becslés, nem műszeres fék- vagy gyorsulásmérés.'
             : 'Acceleration is estimated from GPS speed changes, not measured by a dedicated accelerometer.',
             style: const TextStyle(color: Colors.white38, fontSize: 11)),
         ],
+      ),
+    );
+  }
+
+  Map<String, double>? _fuelConsumptionSummary() {
+    final fullTanks = serviceEvents.where((event) =>
+      event['type'] == 'refuelling' && event['fullTank'] == true)
+      .map((event) => Map<String, dynamic>.from(event)).toList();
+    fullTanks.sort((a, b) =>
+      ((a['mileage'] as num?)?.toInt() ?? 0)
+        .compareTo((b['mileage'] as num?)?.toInt() ?? 0));
+    double totalMiles = 0;
+    double totalLitres = 0;
+    int intervals = 0;
+    for (var i = 1; i < fullTanks.length; i++) {
+      final previousMiles = (fullTanks[i - 1]['mileage'] as num?)?.toDouble();
+      final currentMiles = (fullTanks[i]['mileage'] as num?)?.toDouble();
+      final litres = (fullTanks[i]['litres'] as num?)?.toDouble();
+      if (previousMiles == null || currentMiles == null || litres == null) continue;
+      final miles = currentMiles - previousMiles;
+      if (miles <= 0 || litres <= 0) continue;
+      totalMiles += miles;
+      totalLitres += litres;
+      intervals++;
+    }
+    if (intervals == 0 || totalMiles <= 0 || totalLitres <= 0) return null;
+    final litresPer100Km = totalLitres / (totalMiles * 1.609344) * 100;
+    final ukMpg = totalMiles / (totalLitres / 4.54609);
+    return {
+      'l100': litresPer100Km,
+      'ukMpg': ukMpg,
+      'miles': totalMiles,
+      'litres': totalLitres,
+      'intervals': intervals.toDouble(),
+    };
+  }
+
+  Widget _buildFuelConsumptionCard(bool isHu) {
+    final summary = _fuelConsumptionSummary();
+    final fuelEntries = serviceEvents.where((event) => event['type'] == 'refuelling').length;
+    return Card(
+      color: racingPanel,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            const Icon(Icons.local_gas_station, color: Color(0xFFD4AF37)),
+            const SizedBox(width: 9),
+            Text(isHu ? 'ÜZEMANYAG-FOGYASZTÁS' : 'FUEL CONSUMPTION',
+              style: const TextStyle(color: Color(0xFFD4AF37), fontWeight: FontWeight.w800, letterSpacing: 0.8)),
+          ]),
+          const SizedBox(height: 12),
+          if (summary == null) ...[
+            Text(isHu ? 'Még nincs elegendő tankolási adat.' : 'Not enough refuelling data yet.',
+              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 5),
+            Text(isHu
+              ? 'Rögzíts legalább két tele tankolást, mindkettőnél megadva a mérföldállást és a betöltött litereket. A becslés a tele tankok közötti szakaszokból készül.'
+              : 'Log at least two full-tank refuels with odometer readings and litres added. The estimate uses distance between full tanks.',
+              style: const TextStyle(color: Colors.white54, fontSize: 11)),
+          ] else ...[
+            Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(summary['l100']!.toStringAsFixed(2),
+                  style: const TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w900)),
+                const Text('L/100 km', style: TextStyle(color: Colors.white54, fontSize: 11)),
+              ])),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(summary['ukMpg']!.toStringAsFixed(1),
+                  style: const TextStyle(color: Colors.white, fontSize: 25, fontWeight: FontWeight.w800)),
+                const Text('UK MPG', style: TextStyle(color: Colors.white54, fontSize: 11)),
+              ])),
+            ]),
+            const SizedBox(height: 10),
+            Text(isHu
+              ? '${summary['intervals']!.round()} teljes tankolási szakasz • ${summary['miles']!.round()} mérföld • ${summary['litres']!.toStringAsFixed(1)} liter'
+              : '${summary['intervals']!.round()} full-tank intervals • ${summary['miles']!.round()} miles • ${summary['litres']!.toStringAsFixed(1)} litres',
+              style: const TextStyle(color: Colors.white54, fontSize: 11)),
+            Text(isHu
+              ? 'Becsült átlag a naplózott tele tankolások alapján.'
+              : 'Estimated average from logged full-tank refuels.',
+              style: const TextStyle(color: Colors.white38, fontSize: 10)),
+          ],
+          if (fuelEntries < 2)
+            Padding(padding: const EdgeInsets.only(top: 6),
+              child: Text(isHu ? 'Tankolási bejegyzések: $fuelEntries' : 'Refuelling entries: $fuelEntries',
+                style: const TextStyle(color: Colors.white38, fontSize: 10))),
+        ]),
       ),
     );
   }
