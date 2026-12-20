@@ -270,32 +270,44 @@ extension _TelemetryActions on _MotoNavScreenState {
   }
 
   Map<String, double>? _fuelConsumptionSummary() {
-    final fullTanks = serviceEvents.where((event) =>
-      event['type'] == 'refuelling' && event['fullTank'] == true)
-      .map((event) => Map<String, dynamic>.from(event)).toList();
-    fullTanks.sort((a, b) =>
+    final fuelStops = serviceEvents.where((event) =>
+      event['type'] == 'refuelling').map((event) =>
+        Map<String, dynamic>.from(event)).toList();
+    fuelStops.sort((a, b) =>
       ((a['mileage'] as num?)?.toInt() ?? 0)
         .compareTo((b['mileage'] as num?)?.toInt() ?? 0));
+    final fullTankIndexes = <int>[];
+    for (var i = 0; i < fuelStops.length; i++) {
+      if (fuelStops[i]['fullTank'] == true) fullTankIndexes.add(i);
+    }
     double totalMiles = 0;
     double totalLitres = 0;
     int intervals = 0;
-    for (var i = 1; i < fullTanks.length; i++) {
-      final previousMiles = (fullTanks[i - 1]['mileage'] as num?)?.toDouble();
-      final currentMiles = (fullTanks[i]['mileage'] as num?)?.toDouble();
-      final litres = (fullTanks[i]['litres'] as num?)?.toDouble();
-      if (previousMiles == null || currentMiles == null || litres == null) continue;
-      final miles = currentMiles - previousMiles;
-      if (miles <= 0 || litres <= 0) continue;
-      totalMiles += miles;
-      totalLitres += litres;
+    for (var i = 1; i < fullTankIndexes.length; i++) {
+      final startIndex = fullTankIndexes[i - 1];
+      final endIndex = fullTankIndexes[i];
+      final startMiles = (fuelStops[startIndex]['mileage'] as num?)?.toDouble();
+      final endMiles = (fuelStops[endIndex]['mileage'] as num?)?.toDouble();
+      if (startMiles == null || endMiles == null || endMiles <= startMiles) continue;
+      double intervalLitres = 0;
+      bool validLitres = true;
+      for (var j = startIndex + 1; j <= endIndex; j++) {
+        final amount = (fuelStops[j]['litres'] as num?)?.toDouble();
+        if (amount == null || amount <= 0) {
+          validLitres = false;
+          break;
+        }
+        intervalLitres += amount;
+      }
+      if (!validLitres || intervalLitres <= 0) continue;
+      totalMiles += endMiles - startMiles;
+      totalLitres += intervalLitres;
       intervals++;
     }
     if (intervals == 0 || totalMiles <= 0 || totalLitres <= 0) return null;
-    final litresPer100Km = totalLitres / (totalMiles * 1.609344) * 100;
-    final ukMpg = totalMiles / (totalLitres / 4.54609);
     return {
-      'l100': litresPer100Km,
-      'ukMpg': ukMpg,
+      'l100': totalLitres / (totalMiles * 1.609344) * 100,
+      'ukMpg': totalMiles / (totalLitres / 4.54609),
       'miles': totalMiles,
       'litres': totalLitres,
       'intervals': intervals.toDouble(),
