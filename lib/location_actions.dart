@@ -48,7 +48,10 @@ extension _LocationActions on _MotoNavScreenState {
         // Reject invalid or very inaccurate fixes before they can jump the
         // route cursor, fetch a different road neighbourhood, or rotate the map.
         if (!pos.latitude.isFinite || !pos.longitude.isFinite ||
-            !pos.accuracy.isFinite || pos.accuracy > 40) {
+            pos.latitude < -90 || pos.latitude > 90 ||
+            pos.longitude < -180 || pos.longitude > 180 ||
+            !pos.accuracy.isFinite || pos.accuracy <= 0 || pos.accuracy > 40 ||
+            !pos.speed.isFinite || pos.speed < 0 || pos.speed > 100) {
           debugPrint('GPXMotoNAV: ignoring poor GPS fix (' + pos.accuracy.toString() + ' m)');
           return;
         }
@@ -59,11 +62,11 @@ extension _LocationActions on _MotoNavScreenState {
               now.difference(_lastAcceptedGpsTime!).inMilliseconds / 1000.0);
           final moved = const Distance().as(
               LengthUnit.Meter, _lastAcceptedGpsPosition!, candidate);
-          final plausible = max(
-              65.0,
-              max(pos.speed, _lastAcceptedGpsSpeed) * elapsed +
-                  pos.accuracy + _lastAcceptedGpsAccuracy + 15.0);
-          if (moved > plausible) {
+          final expectedSpeed = max(pos.speed, _lastAcceptedGpsSpeed);
+          final plausible = max(45.0, expectedSpeed * elapsed +
+              (pos.accuracy + _lastAcceptedGpsAccuracy) * 0.65 + 18.0);
+          final impliedSpeed = moved / elapsed;
+          if (moved > plausible || impliedSpeed > max(65.0, expectedSpeed + 22.0)) {
             debugPrint('GPXMotoNAV: rejecting GPS jump (' + moved.toStringAsFixed(0) + ' m)');
             return;
           }
