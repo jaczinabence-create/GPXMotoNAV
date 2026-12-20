@@ -191,6 +191,7 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
   List<Map<String, dynamic>> activeTripPoints = [];
   List<Map<String, dynamic>> savedTrips = [];
   List<Map<String, dynamic>> serviceEvents = [];
+  String serviceLogSort = 'mileage';
   double tripMaxLeanDeg = 0, tripMaxGpsAccuracyM = 0, tripMaxJoltG = 0;
   int tripCornerCount = 0, tripStopCount = 0, tripGpsGapCount = 0;
   int tripStoppedSeconds = 0, tripGpsGapSeconds = 0, tripJoltCount = 0;
