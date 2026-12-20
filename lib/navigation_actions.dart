@@ -153,6 +153,7 @@ extension _NavigationActions on _MotoNavScreenState {
     gpsDeadReckonTimer?.cancel();
     gpsDeadReckonTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted || isSimulating || routePoints.length < 2 ||
+          routeLastMatchAt == null || offRouteSince != null ||
           lastAcceptedGpsTime == null || currentSpeedKmh < 5.0) return;
       final now = DateTime.now();
       final gpsAge = now.difference(lastAcceptedGpsTime!).inSeconds;
