@@ -98,7 +98,8 @@ extension _NavigationActions on _MotoNavScreenState {
       final roadHeading = const Distance().bearing(a, b);
       final rawDiff = (roadHeading - headingDeg).abs() % 360.0;
       final angleDiff = min(rawDiff, 360.0 - rawDiff);
-      final headingDifference = min(angleDiff, 180.0 - angleDiff);
+      // Keep the direction signed: 180 degrees means riding against the route.
+      final headingDifference = angleDiff;
       final headingPenalty = speedMps > 3.0 ? headingDifference * 0.65 : 0.0;
       final score = lateral + headingPenalty +
           (candidateProgress < routeProgressM ? (routeProgressM - candidateProgress) * 0.12 : 0.0);
