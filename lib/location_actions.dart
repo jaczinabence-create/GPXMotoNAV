@@ -309,7 +309,12 @@ extension _LocationActions on _MotoNavScreenState {
   }
 
   Future<void> _fetchNearbyRoadsIfNeeded(LatLng center) async {
-    if (isFetchingWays) return;
+    // If GPS moves while a tile request is in flight, invalidate that request's
+    // result and schedule a fresh snapshot for the latest accepted position.
+    if (isFetchingWays) {
+      roadFetchGeneration++;
+      return;
+    }
     if (lastWaysFetchPos != null) {
       const Distance d = Distance();
       final moved = d.as(LengthUnit.Meter, lastWaysFetchPos!, center);
@@ -322,29 +327,37 @@ extension _LocationActions on _MotoNavScreenState {
     }
 
     isFetchingWays = true;
+    final fetchGeneration = ++roadFetchGeneration;
     lastWaysFetchPos = center;
     lastWaysFetchAt = DateTime.now();
     try {
-      // OpenFreeMap vector tiles replace the broad Overpass road-geometry query.
-      // The engine fetches a 3x3 OpenMapTiles neighbourhood, decodes road classes,
-      // and retains a 12-hour disk cache plus an in-memory LRU.
+      // Load the complete nearby road network. Do not crop road geometry into
+      // artificial arms; the display projection handles the visible viewport.
       var roads = await vectorRoadTileEngine.loadAround(center, tileRadius: 1);
       if (roads.isEmpty) {
         debugPrint('GPXMotoNAV: vector tiles returned no roads; trying Overpass fallback');
         roads = await _fetchNearbyRoadsFromOverpass(center);
       }
-      if (roads.isNotEmpty && mounted) {
+      const Distance distance = Distance();
+      final stillNearRequestedFix = distance.as(
+        LengthUnit.Meter, center, currentPos) <= 300.0;
+      if (roads.isNotEmpty && mounted &&
+          fetchGeneration == roadFetchGeneration && stillNearRequestedFix) {
         cachedNearbyRoads = roads;
-        debugPrint('GPXMotoNAV: sending ${roads.length} nearby road features');
+        debugPrint('GPXMotoNAV: atomically accepted ${roads.length} nearby road features');
         _updateNavigationAndSend();
       }
     } catch (error) {
       debugPrint('GPXMotoNAV nearby road fetch failed: $error');
       try {
         final roads = await _fetchNearbyRoadsFromOverpass(center);
-        if (roads.isNotEmpty && mounted) {
+        const Distance distance = Distance();
+        final stillNearRequestedFix = distance.as(
+          LengthUnit.Meter, center, currentPos) <= 300.0;
+        if (roads.isNotEmpty && mounted &&
+            fetchGeneration == roadFetchGeneration && stillNearRequestedFix) {
           cachedNearbyRoads = roads;
-          debugPrint('GPXMotoNAV: sending ${roads.length} fallback road features');
+          debugPrint('GPXMotoNAV: atomically accepted ${roads.length} fallback road features');
           _updateNavigationAndSend();
         }
       } catch (fallbackError) {
@@ -352,6 +365,9 @@ extension _LocationActions on _MotoNavScreenState {
       }
     } finally {
       isFetchingWays = false;
+      if (mounted && fetchGeneration != roadFetchGeneration) {
+        _fetchNearbyRoadsIfNeeded(currentPos);
+      }
     }
   }
 }
