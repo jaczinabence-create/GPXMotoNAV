@@ -23,6 +23,7 @@ extension _TripActions on _MotoNavScreenState {
   Future<void> _startTripRecording() async {
     if (isRecordingTrip) await _finishTripRecording();
     final now = DateTime.now();
+    _resetTripAnalytics();
     setState(() {
       isRecordingTrip = true;
       tripStartedAt = now;
@@ -42,10 +43,11 @@ extension _TripActions on _MotoNavScreenState {
     _recordTripPoint(
       LatLng(position.latitude, position.longitude),
       speedKmh: max(0.0, position.speed * 3.6),
+      timestamp: position.timestamp,
     );
   }
 
-  void _recordTripPoint(LatLng point, {double speedKmh = 0}) {
+  void _recordTripPoint(LatLng point, {double speedKmh = 0, DateTime? timestamp}) {
     if (!isRecordingTrip) return;
     if (activeTripPoints.isNotEmpty) {
       final last = activeTripPoints.last;
@@ -53,13 +55,14 @@ extension _TripActions on _MotoNavScreenState {
         (last['lat'] as num).toDouble(), (last['lon'] as num).toDouble(),
         point.latitude, point.longitude,
       );
-      if (meters < 8) return;
+      if (meters < 8 && !tripGapPending) return;
     }
     activeTripPoints.add({
       'lat': point.latitude,
       'lon': point.longitude,
-      'time': DateTime.now().toIso8601String(),
+      'time': (timestamp ?? DateTime.now()).toIso8601String(),
       'speedKmh': max(0.0, speedKmh),
+      if (tripGapPending) 'gapBefore': true,
       if (imuOnline) ...{
         'imuLeanDeg': imuLeanAngleDeg,
         'imuCalibrated': imuCalibrated,
@@ -67,6 +70,7 @@ extension _TripActions on _MotoNavScreenState {
         'imuGxDps': imuGx, 'imuGyDps': imuGy, 'imuGzDps': imuGz,
       },
     });
+    tripGapPending = false;
     if (activeTripPoints.length % 5 == 0) _persistActiveTrip();
   }
 
@@ -78,6 +82,7 @@ extension _TripActions on _MotoNavScreenState {
       'startLat': tripStartPosition?.latitude,
       'startLon': tripStartPosition?.longitude,
       'destination': destinationName,
+      'analytics': _tripAnalyticsMap(),
       'points': activeTripPoints,
     }));
   }
@@ -124,13 +129,18 @@ extension _TripActions on _MotoNavScreenState {
       final speed = (points[i]['speedKmh'] as num?)?.toDouble() ?? 0;
       if (speed > maxSpeed) maxSpeed = speed;
       if (i > 0) {
-        distanceMeters += Geolocator.distanceBetween(
+        if (points[i]['gapBefore'] != true) distanceMeters += Geolocator.distanceBetween(
           (points[i - 1]['lat'] as num).toDouble(),
           (points[i - 1]['lon'] as num).toDouble(),
           (points[i]['lat'] as num).toDouble(),
           (points[i]['lon'] as num).toDouble(),
         );
       }
+    }
+    if (tripStopStartedAt != null) {
+      final stopped = ended.difference(tripStopStartedAt!).inSeconds;
+      if (stopped >= 5) { tripStopCount++; tripStoppedSeconds += stopped; }
+      tripStopStartedAt = null;
     }
     final seconds = max(1, ended.difference(started).inSeconds);
     final startLabel = await _tripLocationLabel(tripStartPosition);
@@ -148,6 +158,7 @@ extension _TripActions on _MotoNavScreenState {
       'durationSeconds': seconds,
       'averageKmh': distanceMeters / seconds * 3.6,
       'maxSpeedKmh': maxSpeed,
+      'analytics': _tripAnalyticsMap(),
       'points': points,
     };
     final updated = [trip, ...savedTrips];
@@ -220,7 +231,7 @@ extension _TripActions on _MotoNavScreenState {
                         subtitle: Text(
                           '${start == null ? '—' : start.toLocal().toString().substring(0, 16)}'
                           '  •  ${end == null ? '—' : end.toLocal().toString().substring(11, 16)}\n'
-                          '$distText  •  ${(duration / 60).round()} min  •  ${_formatSpeed(avg)} $_speedUnit',
+                          '$distText  •  ${(duration / 60).round()} min  •  ${_formatSpeed(avg)} $_speedUnit' + '\n' + (trip['analytics'] is Map ? ((trip['analytics']['maxLeanDeg'] as num?)?.toStringAsFixed(1) ?? '—') + '° lean  •  ' + ((trip['analytics']['corners'] as num?)?.toString() ?? '0') + ' corners  •  ' + ((trip['analytics']['stops'] as num?)?.toString() ?? '0') + ' stops' : ''),
                           style: const TextStyle(color: Colors.white60, height: 1.5)),
                         isThreeLine: true,
                         trailing: PopupMenuButton<String>(
