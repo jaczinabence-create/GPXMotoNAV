@@ -38,7 +38,7 @@ extension _ServiceLogActions on _MotoNavScreenState {
   String _serviceDateLabel(String? raw) {
     final date = DateTime.tryParse(raw ?? '');
     if (date == null) return '—';
-    return '${date.day.toString().padLeft(2, '0')}.${date.month.toString().padLeft(2, '0')}.${date.year}';
+    return "${date.day.toString().padLeft(2, '0')}.${date.month.toString().padLeft(2, '0')}.${date.year}";
   }
 
   Future<void> _showServiceEventDialog({Map<String, dynamic>? existing}) async {
