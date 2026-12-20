@@ -83,7 +83,7 @@ extension _LocationActions on _MotoNavScreenState {
         _updateRouteProgressFromFix(
           position: candidate,
           speedMps: max(0.0, pos.speed),
-          headingDeg: hasValidGpsHeading ? pos.heading : currentHeading,
+          headingDeg: hasValidGpsHeading ? pos.heading : _headingAtRouteProgress(routeProgressM),
           accuracyM: pos.accuracy,
           timestamp: now,
         );
