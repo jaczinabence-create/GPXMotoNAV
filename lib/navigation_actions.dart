@@ -522,117 +522,15 @@ extension _NavigationActions on _MotoNavScreenState {
     required List<VectorRoadFeature> ways,
     double viewRadiusMeters = 210.0,
   }) {
-    // Beeline-style context: retain only roads that physically connect to
-    // the planned route. Nearby parallel streets are deliberately excluded.
+    // Project every visible road feature from the fetched vector tiles.
+    // Do not require a road to touch the planned route: that old condition
+    // hid parallel streets and most side roads in sparse/segmented tile data.
     const double metersPerLat = 111320.0;
     final double metersPerLon =
         111320.0 * cos(userPos.latitude * pi / 180.0);
     final double headingRad = headingDeg * pi / 180.0;
     final cosH = cos(headingRad), sinH = sin(headingRad);
     final scale = 175.0 / viewRadiusMeters;
-    const double connectionToleranceM = 8.0;
-    const double parallelAngleCos = 0.906307787; // cos(25 degrees)
-
-    // Limit route comparisons to segments whose bounding boxes touch the
-    // visible map plus a small margin. This avoids scanning an entire long
-    // route for every background-road segment.
-    final routeXY = <(double, double)>[];
-    for (final point in routePoints) {
-      routeXY.add((
-        (point.longitude - userPos.longitude) * metersPerLon,
-        (point.latitude - userPos.latitude) * metersPerLat,
-      ));
-    }
-    final routeSegments = <({double ax, double ay, double bx, double by})>[];
-    const double routeMarginM = 270.0;
-    for (var i = 0; i < routeXY.length - 1; i++) {
-      final (ax, ay) = routeXY[i];
-      final (bx, by) = routeXY[i + 1];
-      if (max(ax.abs(), bx.abs()) > routeMarginM ||
-          max(ay.abs(), by.abs()) > routeMarginM) {
-        // Keep long segments that cross the local window; reject only when
-        // both endpoints lie beyond the same side of the window.
-        if ((ax > routeMarginM && bx > routeMarginM) ||
-            (ax < -routeMarginM && bx < -routeMarginM) ||
-            (ay > routeMarginM && by > routeMarginM) ||
-            (ay < -routeMarginM && by < -routeMarginM)) {
-          continue;
-        }
-      }
-      routeSegments.add((ax: ax, ay: ay, bx: bx, by: by));
-    }
-    if (routeSegments.isEmpty) return const [];
-
-    double pointSegmentDistance(
-      double px, double py, double ax, double ay, double bx, double by,
-    ) {
-      final vx = bx - ax, vy = by - ay;
-      final length2 = vx * vx + vy * vy;
-      final t = length2 < 1e-9
-          ? 0.0
-          : (((px - ax) * vx + (py - ay) * vy) / length2)
-              .clamp(0.0, 1.0);
-      final ex = px - (ax + t * vx), ey = py - (ay + t * vy);
-      return sqrt(ex * ex + ey * ey);
-    }
-
-    double cross(double x1, double y1, double x2, double y2) =>
-        x1 * y2 - y1 * x2;
-
-    // Returns the position along a side-road segment where it truly crosses
-    // the route, or where a short T-junction gap closes. Null means unrelated.
-    double? connectionPosition(double ax, double ay, double bx, double by) {
-      final wx = bx - ax, wy = by - ay;
-      final wayLength = sqrt(wx * wx + wy * wy);
-      if (wayLength < 1e-6) return null;
-
-      double? bestT;
-      var bestRiderDistance = double.infinity;
-      for (final route in routeSegments) {
-        final rx = route.bx - route.ax, ry = route.by - route.ay;
-        final denom = cross(wx, wy, rx, ry);
-        if (denom.abs() >= 1e-9) {
-          final qx = route.ax - ax, qy = route.ay - ay;
-          final t = cross(qx, qy, rx, ry) / denom;
-          final u = cross(qx, qy, wx, wy) / denom;
-          if (t >= 0 && t <= 1 && u >= 0 && u <= 1) {
-            final ix = ax + wx * t, iy = ay + wy * t;
-            final riderDistance = sqrt(ix * ix + iy * iy);
-            if (riderDistance < bestRiderDistance) {
-              bestRiderDistance = riderDistance;
-              bestT = t;
-            }
-            continue;
-          }
-        }
-
-        // Vector data sometimes leaves a small gap at a T-junction. Only
-        // bridge a close endpoint and reject nearly parallel neighbours.
-        final startGap = pointSegmentDistance(
-            ax, ay, route.ax, route.ay, route.bx, route.by);
-        final endGap = pointSegmentDistance(
-            bx, by, route.ax, route.ay, route.bx, route.by);
-        final gap = min(startGap, endGap);
-        if (gap > connectionToleranceM) continue;
-
-        final routeLength = sqrt(rx * rx + ry * ry);
-        if (routeLength < 1e-6) continue;
-        final alignment = ((rx * wx + ry * wy) /
-            (routeLength * wayLength)).abs();
-        if (alignment >= parallelAngleCos) continue;
-
-        final candidateT = startGap <= endGap ? 0.0 : 1.0;
-        final candidateX = ax + wx * candidateT;
-        final candidateY = ay + wy * candidateT;
-        final riderDistance =
-            sqrt(candidateX * candidateX + candidateY * candidateY);
-        if (riderDistance < bestRiderDistance) {
-          bestRiderDistance = riderDistance;
-          bestT = candidateT;
-        }
-      }
-      return bestT;
-    }
 
     List<double> project(LatLng point) {
       final dx = (point.longitude - userPos.longitude) * metersPerLon;
@@ -668,172 +566,43 @@ extension _NavigationActions on _MotoNavScreenState {
       ];
     }
 
-    final featureCandidates = <({
-      double score,
+    final candidates = <({
+      double distanceSquared,
       List<List<int>> segments,
     })>[];
 
     for (final way in ways) {
       if (way.points.length < 2) continue;
       final projected = way.points.map(project).toList(growable: false);
-      final local = way.points.map((point) => (
-        (point.longitude - userPos.longitude) * metersPerLon,
-        (point.latitude - userPos.latitude) * metersPerLat,
-      )).toList(growable: false);
+      final segments = <List<int>>[];
+      var nearestSquared = double.infinity;
 
-      final visibleSegments = <List<int>>[];
-      var minRiderDistance = double.infinity;
-      var closestJunctionIndex = -1;
-      var closestJunctionT = 0.0;
-      var closestJunctionRiderDistance = double.infinity;
-
-      for (var i = 0; i < way.points.length - 1; i++) {
-        final (ax, ay) = local[i];
-        final (bx, by) = local[i + 1];
-        final riderDistance = pointSegmentDistance(0, 0, ax, ay, bx, by);
-        final junctionT = connectionPosition(ax, ay, bx, by);
-        if (junctionT != null) {
-          final junctionX = ax + (bx - ax) * junctionT;
-          final junctionY = ay + (by - ay) * junctionT;
-          final junctionRiderDistance =
-              sqrt(junctionX * junctionX + junctionY * junctionY);
-          if (junctionRiderDistance < closestJunctionRiderDistance) {
-            closestJunctionRiderDistance = junctionRiderDistance;
-            closestJunctionIndex = i;
-            closestJunctionT = junctionT;
-          }
-        }
-        minRiderDistance = min(minRiderDistance, riderDistance);
+      for (var i = 0; i < projected.length - 1; i++) {
         final a = projected[i], b = projected[i + 1];
         final line = clip(a[0], a[1], b[0], b[1]);
         if (line == null) continue;
         final dx = line[2] - line[0], dy = line[3] - line[1];
-        if (dx * dx + dy * dy < 5.0) continue;
-        visibleSegments.add([
+        if (dx * dx + dy * dy < 2.0) continue;
+        final mx = (line[0] + line[2]) * 0.5;
+        final my = (line[1] + line[3]) * 0.5;
+        nearestSquared = min(nearestSquared, mx * mx + my * my);
+        segments.add([
           way.style,
           line[0].round(), line[1].round(),
           line[2].round(), line[3].round(),
         ]);
       }
-
-      if (closestJunctionIndex < 0 || visibleSegments.isEmpty) continue;
-
-      // Keep complete roundabouts: closed road geometries are intentional
-      // loops and must not be cut down to a tiny junction stub.
-      var totalWayLength = 0.0;
-      final cumulative = List<double>.filled(local.length, 0.0);
-      for (var i = 1; i < local.length; i++) {
-        final dx = local[i].$1 - local[i - 1].$1;
-        final dy = local[i].$2 - local[i - 1].$2;
-        totalWayLength += sqrt(dx * dx + dy * dy);
-        cumulative[i] = totalWayLength;
+      if (segments.isNotEmpty) {
+        candidates.add((distanceSquared: nearestSquared, segments: segments));
       }
-      final firstLastDx = local.first.$1 - local.last.$1;
-      final firstLastDy = local.first.$2 - local.last.$2;
-      final isRoundabout = totalWayLength >= 15.0 &&
-          sqrt(firstLastDx * firstLastDx + firstLastDy * firstLastDy) <= 12.0;
-
-      List<List<int>> selectedForRoad;
-      if (isRoundabout) {
-        selectedForRoad = List<List<int>>.of(visibleSegments);
-      } else {
-        // Keep up to 30 screen pixels of road extending OUT from the
-        // junction on each available arm. The previous +/-15px centred stub
-        // made perpendicular side roads look like railway sleepers across
-        // the route. A T-junction naturally gets one 30px arm; a crossing
-        // gets up to 30px on both sides.
-        final junctionIndex = closestJunctionIndex.clamp(0, projected.length - 2);
-        final screenCumulative = List<double>.filled(projected.length, 0.0);
-        for (var i = 1; i < projected.length; i++) {
-          final dx = projected[i][0] - projected[i - 1][0];
-          final dy = projected[i][1] - projected[i - 1][1];
-          screenCumulative[i] = screenCumulative[i - 1] + sqrt(dx * dx + dy * dy);
-        }
-        final junctionSegmentLength =
-            screenCumulative[junctionIndex + 1] - screenCumulative[junctionIndex];
-        final junctionScreenChainage = screenCumulative[junctionIndex] +
-            junctionSegmentLength * closestJunctionT;
-
-        List<double> pointAtScreenDistance(double distance) {
-          for (var i = 0; i < projected.length - 1; i++) {
-            if (distance <= screenCumulative[i + 1] || i == projected.length - 2) {
-              final length = screenCumulative[i + 1] - screenCumulative[i];
-              final t = length < 1e-9
-                  ? 0.0
-                  : ((distance - screenCumulative[i]) / length).clamp(0.0, 1.0);
-              return [
-                projected[i][0] + (projected[i + 1][0] - projected[i][0]) * t,
-                projected[i][1] + (projected[i + 1][1] - projected[i][1]) * t,
-              ];
-            }
-          }
-          return projected.last;
-        }
-
-        // Build each arm separately so the junction itself is the inner
-        // endpoint, rather than drawing a short bar through the main route.
-        final clippedRoadArms = <List<List<double>>>[];
-        final before = <List<double>>[
-          pointAtScreenDistance(junctionScreenChainage),
-        ];
-        for (var i = junctionIndex; i >= 0; i--) {
-          if (screenCumulative[i] < junctionScreenChainage &&
-              screenCumulative[i] > junctionScreenChainage - 30.0) {
-            before.add(projected[i]);
-          }
-        }
-        final beforeEnd = pointAtScreenDistance(
-            max(0.0, junctionScreenChainage - 30.0));
-        if ((before.last[0] - beforeEnd[0]).abs() > 0.01 ||
-            (before.last[1] - beforeEnd[1]).abs() > 0.01) {
-          before.add(beforeEnd);
-        }
-        if (before.length >= 2) clippedRoadArms.add(before);
-
-        final after = <List<double>>[
-          pointAtScreenDistance(junctionScreenChainage),
-        ];
-        for (var i = junctionIndex + 1; i < projected.length; i++) {
-          if (screenCumulative[i] > junctionScreenChainage &&
-              screenCumulative[i] < junctionScreenChainage + 30.0) {
-            after.add(projected[i]);
-          }
-        }
-        final afterEnd = pointAtScreenDistance(
-            min(screenCumulative.last, junctionScreenChainage + 30.0));
-        if ((after.last[0] - afterEnd[0]).abs() > 0.01 ||
-            (after.last[1] - afterEnd[1]).abs() > 0.01) {
-          after.add(afterEnd);
-        }
-        if (after.length >= 2) clippedRoadArms.add(after);
-
-        selectedForRoad = [];
-        for (final clippedRoad in clippedRoadArms) {
-          for (var i = 0; i < clippedRoad.length - 1; i++) {
-            final a = clippedRoad[i], b = clippedRoad[i + 1];
-            final line = clip(a[0], a[1], b[0], b[1]);
-            if (line == null) continue;
-            final dx = line[2] - line[0], dy = line[3] - line[1];
-            if (dx * dx + dy * dy < 5.0) continue;
-            selectedForRoad.add([
-              way.style,
-              line[0].round(), line[1].round(),
-              line[2].round(), line[3].round(),
-            ]);
-          }
-        }
-      }
-      if (selectedForRoad.isEmpty) continue;
-      featureCandidates.add((
-        score: minRiderDistance - way.style * 8.0,
-        segments: selectedForRoad,
-      ));
     }
 
-    featureCandidates.sort((a, b) => a.score.compareTo(b.score));
+    // Prefer nearby geometry when the BLE frame budget is reached, while
+    // preserving complete clipped road lines rather than 30px junction stubs.
+    candidates.sort((a, b) => a.distanceSquared.compareTo(b.distanceSquared));
     final selected = <List<int>>[];
     final seen = <String>{};
-    for (final feature in featureCandidates) {
+    for (final feature in candidates) {
       for (final segment in feature.segments) {
         if (!seen.add(segment.join(','))) continue;
         selected.add(segment);
