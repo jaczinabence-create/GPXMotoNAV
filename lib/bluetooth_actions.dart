@@ -33,6 +33,7 @@ extension _BluetoothActions on _MotoNavScreenState {
       imuGy = (packet['gy'] as num?)?.toDouble() ?? 0.0;
       imuGz = (packet['gz'] as num?)?.toDouble() ?? 0.0;
       lastImuUpdate = DateTime.now();
+      _updateTripImuAnalytics();
       if (selectedTab == 2) setState(() {});
     } catch (_) {}
   }
