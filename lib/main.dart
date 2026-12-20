@@ -23,6 +23,7 @@ part 'simulation_actions.dart';
 part 'settings_actions.dart';
 part 'trip_actions.dart';
 part 'telemetry_actions.dart';
+part 'ride_analytics_actions.dart';
 part 'ride_tools_actions.dart';
 
 
@@ -133,6 +134,9 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
   double imuAx = 0.0, imuAy = 0.0, imuAz = 0.0;
   double imuGx = 0.0, imuGy = 0.0, imuGz = 0.0;
   DateTime? lastImuUpdate;
+  double _previousImuAx = 0, _previousImuAy = 0, _previousImuAz = 0;
+  DateTime? _previousImuSampleAt;
+  DateTime? _lastJoltAt;
   StreamSubscription<Position>? positionStream;
   StreamSubscription<List<ScanResult>>? scanSubscription;
   StreamSubscription<BluetoothConnectionState>? connectionSubscription;
@@ -183,6 +187,11 @@ class _MotoNavScreenState extends State<MotoNavScreen> {
   LatLng? tripStartPosition;
   List<Map<String, dynamic>> activeTripPoints = [];
   List<Map<String, dynamic>> savedTrips = [];
+  double tripMaxLeanDeg = 0, tripMaxGpsAccuracyM = 0, tripMaxJoltG = 0;
+  int tripCornerCount = 0, tripStopCount = 0, tripGpsGapCount = 0;
+  int tripStoppedSeconds = 0, tripGpsGapSeconds = 0, tripJoltCount = 0;
+  bool tripInCorner = false, tripGapPending = false;
+  DateTime? tripStopStartedAt, tripLastGpsFixAt;
 
   List<SearchSuggestion> suggestions = [];
   bool isSearchingPlaces = false;
