@@ -40,6 +40,7 @@ extension _SimulationActions on _MotoNavScreenState {
     }
     smoothPoints.add(routePoints.last);
 
+    _resetRouteTracker();
     setState(() {
       isSimulating = true;
       currentSpeedKmh = 54.0;
